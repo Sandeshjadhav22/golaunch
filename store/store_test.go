@@ -155,3 +155,122 @@ func TestLogsAndStaleBuilds(t *testing.T) {
 		t.Fatalf("stale = %d", len(stale))
 	}
 }
+
+func TestEnvironmentsAndDeployments(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	repo := addRepo(t, s)
+
+	staging, err := s.EnsureEnvironment(ctx, repo.ID, "staging")
+	if err != nil || staging.RequireApproval || !staging.AllowSelfApproval {
+		t.Fatalf("staging defaults: %+v %v", staging, err)
+	}
+	prod, _ := s.EnsureEnvironment(ctx, repo.ID, "production")
+	if !prod.RequireApproval {
+		t.Fatal("production must start protected")
+	}
+	again, _ := s.EnsureEnvironment(ctx, repo.ID, "staging")
+	if again.ID != staging.ID {
+		t.Fatal("EnsureEnvironment must not create a second row")
+	}
+	prod.Approvers, prod.Branches, prod.AllowSelfApproval = []string{"alice", "bob"}, []string{"main"}, false
+	_ = s.UpdateEnvironment(ctx, prod)
+	prod, _ = s.Environment(ctx, repo.ID, "production")
+	if len(prod.Approvers) != 2 || prod.Branches[0] != "main" || prod.AllowSelfApproval {
+		t.Fatalf("update not saved: %+v", prod)
+	}
+
+	// A blocked deploy isn't handed to runners until approved.
+	b := &Build{RepoID: repo.ID, Event: "deploy", Commit: "c1", DeployTo: "production", DeployKind: DeployManual, Status: model.StatusBlocked}
+	_ = s.CreateBuild(ctx, b)
+	if _, err := s.ClaimBuild(ctx, "r1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("blocked build was claimed: %v", err)
+	}
+	if err := s.Approve(ctx, b.ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, b.ID, "alice"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("approving twice should fail")
+	}
+	claimed, err := s.ClaimBuild(ctx, "r1")
+	if err != nil || claimed.ApprovedBy != "alice" || claimed.DeployTo != "production" {
+		t.Fatalf("claim after approve: %+v %v", claimed, err)
+	}
+
+	// Deployments: two good ones, then the build finishing marks a running one.
+	_ = s.StartDeployment(ctx, &Deployment{RepoID: repo.ID, Environment: "production", BuildID: b.ID, StepNum: 1, Commit: "c1", Kind: DeployManual})
+	_ = s.FinishDeployment(ctx, b.ID, 1, model.StatusSuccess)
+	b2 := &Build{RepoID: repo.ID, Event: "deploy", Commit: "c2", DeployTo: "production"}
+	_ = s.CreateBuild(ctx, b2)
+	_ = s.StartDeployment(ctx, &Deployment{RepoID: repo.ID, Environment: "production", BuildID: b2.ID, StepNum: 1, Commit: "c2", Kind: DeployManual})
+	_ = s.FinishDeployment(ctx, b2.ID, 1, model.StatusSuccess)
+	cur, _ := s.CurrentDeployment(ctx, repo.ID, "production")
+	if cur.Commit != "c2" || cur.BuildNumber != b2.Number {
+		t.Fatalf("current deployment: %+v", cur)
+	}
+	back, err := s.RollbackTarget(ctx, repo.ID, "production", cur.Commit)
+	if err != nil || back.Commit != "c1" {
+		t.Fatalf("rollback target: %+v %v", back, err)
+	}
+
+	b3 := &Build{RepoID: repo.ID, Event: "deploy", Commit: "c3", DeployTo: "production"}
+	_ = s.CreateBuild(ctx, b3)
+	_, _ = s.ClaimBuild(ctx, "r1")
+	_ = s.StartDeployment(ctx, &Deployment{RepoID: repo.ID, Environment: "production", BuildID: b3.ID, StepNum: 1, Commit: "c3", Kind: DeployManual})
+	_ = s.FinishBuild(ctx, b3.ID, model.StatusError, "runner lost", "")
+	list, _ := s.Deployments(ctx, repo.ID, "production", 10, 0)
+	if len(list) != 3 || list[0].Status != model.StatusError {
+		t.Fatalf("history: %d, newest %+v", len(list), list[0])
+	}
+	if cur, _ := s.CurrentDeployment(ctx, repo.ID, "production"); cur.Commit != "c2" {
+		t.Fatal("a failed deploy must not change what's live")
+	}
+
+	// Decline.
+	b4 := &Build{RepoID: repo.ID, Event: "deploy", DeployTo: "production", Status: model.StatusBlocked}
+	_ = s.CreateBuild(ctx, b4)
+	_ = s.Decline(ctx, b4.ID, "bob")
+	if got, _ := s.Build(ctx, b4.ID); got.Status != model.StatusDeclined || got.Error != "declined by bob" {
+		t.Fatalf("declined build: %+v", got)
+	}
+
+	// Environment secrets.
+	_ = s.PutEnvSecret(ctx, prod.ID, "KEY", []byte("sealed"))
+	vals, _ := s.EnvSecretValues(ctx, prod.ID)
+	if string(vals["KEY"]) != "sealed" {
+		t.Fatal("env secret not stored")
+	}
+}
+
+func TestUpgradeFromV1Database(t *testing.T) {
+	// A v0.1.0 database (migration 1 only) must upgrade in place and keep its builds.
+	path := filepath.Join(t.TempDir(), "old.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := addRepo(t, s)
+	_ = s.CreateBuild(context.Background(), &Build{RepoID: repo.ID, Event: "push"})
+	// Pretend migration 2 never ran by dropping what it added and rewinding the version.
+	for _, q := range []string{
+		"DROP TABLE deployments", "DROP TABLE env_secrets", "DROP TABLE environments",
+		"ALTER TABLE builds DROP COLUMN deploy_to", "ALTER TABLE builds DROP COLUMN deploy_kind",
+		"ALTER TABLE builds DROP COLUMN source_build_id", "ALTER TABLE builds DROP COLUMN approved_by",
+		"ALTER TABLE builds DROP COLUMN approved_at", "ALTER TABLE steps DROP COLUMN environment",
+		"ALTER TABLE steps DROP COLUMN note", "PRAGMA user_version = 1",
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatalf("upgrade failed: %v", err)
+	}
+	defer s.Close()
+	b, err := s.BuildByNumber(context.Background(), repo.ID, 1)
+	if err != nil || b.DeployTo != "" {
+		t.Fatalf("old build after upgrade: %+v %v", b, err)
+	}
+}

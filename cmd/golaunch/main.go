@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 )
 
@@ -27,6 +28,12 @@ func commands() []command {
 		{"repo", "List and add repositories on a server", runRepo},
 		{"build", "List, start, restart and cancel builds", runBuild},
 		{"secret", "Manage a repository's secrets", runSecret},
+		{"deploy", "Deploy or promote a build to an environment", runDeploy},
+		{"approve", "Approve a deploy that is waiting", func(a []string) error { return runDecision(a, "approve") }},
+		{"decline", "Decline a deploy that is waiting", func(a []string) error { return runDecision(a, "decline") }},
+		{"rollback", "Go back to an earlier deployment", runRollback},
+		{"deployments", "Show deployment history", runDeployments},
+		{"env", "List and configure environments and their secrets", runEnv},
 		{"version", "Print the version", runVersion},
 	}
 }
@@ -53,7 +60,19 @@ func main() {
 	os.Exit(2)
 }
 
+// currentVersion is the version stamped at build time, or the module version `go install` records.
+func currentVersion() string {
+	if version != "dev" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return version
+}
+
 func runVersion(args []string) error {
+	version := currentVersion()
 	if len(args) > 0 && (args[0] == "--json" || args[0] == "-json") {
 		return printJSON(map[string]string{"version": version})
 	}
@@ -65,7 +84,7 @@ func usage() {
 	var b strings.Builder
 	b.WriteString("golaunch — open source CI/CD for small teams\n\nUsage:\n  golaunch <command> [flags]\n\nCommands:\n")
 	for _, c := range commands() {
-		fmt.Fprintf(&b, "  %-9s %s\n", c.name, c.summary)
+		fmt.Fprintf(&b, "  %-12s %s\n", c.name, c.summary)
 	}
 	b.WriteString("\nRun 'golaunch <command> -h' for a command's flags. Most commands take --json.\n")
 	b.WriteString("Exit codes: 0 success, 1 failed build or error, 2 wrong usage.\n")

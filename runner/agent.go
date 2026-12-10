@@ -130,11 +130,16 @@ func (a *Agent) runJob(ctx context.Context, job *model.Job) {
 			URL: job.CloneURL, Ref: job.Ref, Commit: job.Commit,
 			Username: job.GitUsername, Password: job.GitPassword,
 		},
-		Branch:      job.Branch,
-		Event:       job.Event,
-		Env:         job.Env,
-		Secrets:     job.Secrets,
-		AllowDocker: job.Trusted,
+		Branch:         job.Branch,
+		Event:          job.Event,
+		Env:            job.Env,
+		Secrets:        job.Secrets,
+		AllowDocker:    job.Trusted,
+		DeployTo:       job.DeployTo,
+		Environments:   job.Environments,
+		EnvSecrets:     job.EnvSecrets,
+		NoDeploy:       job.NoDeploy,
+		NoDeployReason: "pull requests from forks never deploy",
 	}, rep)
 	stopBeat()
 	rep.flush()

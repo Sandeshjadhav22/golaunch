@@ -10,6 +10,7 @@ CI servers hold deploy keys and run code from pull requests, so they are a favou
 | Secrets printed in logs | Every secret value (3+ characters) is replaced with `********` before a log line leaves the runner. The clone token is masked too. |
 | A stranger's pull request stealing secrets | Pull requests from **forks** never get secrets. |
 | Fake webhooks starting builds | Each repository has its own webhook secret; every webhook's `X-Hub-Signature-256` is checked. |
+| Deploying without permission | Environments can require approval from named people, forbid self-approval and limit which branches deploy. `production`, `prod` and `live` need approval until someone changes it. Protected environments' secrets only reach approved deploys; pull requests never run deploy steps. |
 | Steps taking over the build machine | Steps run in containers without the Docker socket. `docker: true` only works on repositories an admin marked as trusted. |
 | Anyone with a GitHub account logging in | Only logins in `GOLAUNCH_ADMINS` or `GOLAUNCH_ALLOWED_USERS` can log in. If both are empty, nobody can. Removing someone from the list takes effect immediately. |
 | Stolen API tokens | Only a SHA-256 hash of each token is stored. Tokens can be revoked in **Settings**. |

@@ -20,7 +20,7 @@ A pipeline is a list of **steps** that run **in order**. Each step is one Docker
 | Matrix builds | Not yet | Write one step per version (`test-node-22`, `test-node-24`). |
 | Caching | Not yet | Dependencies install each build. Files are shared between steps in the same build. |
 | Artifacts | Not yet | Upload from a step (e.g. `aws s3 cp`, `gh release upload`). |
-| Manual approvals, environments | Not yet | On the [roadmap](../../ROADMAP.md). |
+| Environments, required reviewers | `environment:` on a step + `golaunch env set … --require-approval --approvers` | See [deployments.md](../deployments.md). Environment secrets: `golaunch env secret add`. |
 | Scheduled builds (cron) | Not built in | Call `golaunch build start` or the API from cron. |
 | Build Docker images | `docker: true` + trusted repo | Uses the runner's Docker. |
 
@@ -39,6 +39,8 @@ A pipeline is a list of **steps** that run **in order**. Each step is one Docker
 | `${{ github.sha }}` / `github.ref_name` | `$CI_COMMIT_SHA` / `$CI_BRANCH` |
 | `if: github.ref == 'refs/heads/main'` | `when: { branch: main }` |
 | `services: postgres: image: postgres:18` | `services: [{ name: postgres, image: postgres:18 }]`, host `postgres` |
+| `environment: production` on a job (with required reviewers) | `environment: production` on the deploy step; `golaunch env set myteam/app production --require-approval=true --approvers …` |
+| Environment secrets | `golaunch env secret add myteam/app production NAME` |
 
 Before:
 

@@ -36,7 +36,7 @@ Settings come from environment variables:
 	_ = fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	srv, err := server.New(server.ConfigFromEnv(), log, version)
+	srv, err := server.New(server.ConfigFromEnv(), log, currentVersion())
 	if err != nil {
 		return err
 	}

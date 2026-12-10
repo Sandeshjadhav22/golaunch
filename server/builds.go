@@ -59,8 +59,17 @@ func (s *Server) reportStatus(repo *store.Repo, b *store.Build) {
 	if s.gh == nil || repo.Forge != store.ForgeGitHub || b.Commit == "" {
 		return
 	}
+	// Deploys get their own status line, so they never overwrite the commit's test result.
+	statusContext := s.cfg.StatusContext
+	if b.DeployTo != "" {
+		statusContext += "/deploy-" + b.DeployTo
+	}
 	state, desc := github.StatePending, "Waiting for a runner"
 	switch b.Status {
+	case model.StatusBlocked:
+		desc = "Waiting for approval to deploy to " + b.DeployTo
+	case model.StatusDeclined:
+		state, desc = github.StateError, "Deploy declined"
 	case model.StatusRunning:
 		desc = "Build running"
 	case model.StatusSuccess:
@@ -88,7 +97,7 @@ func (s *Server) reportStatus(repo *store.Repo, b *store.Build) {
 		if token == "" {
 			return
 		}
-		if err := s.gh.SetStatus(ctx, token, repo.FullName, b.Commit, state, target, desc, s.cfg.StatusContext); err != nil {
+		if err := s.gh.SetStatus(ctx, token, repo.FullName, b.Commit, state, target, desc, statusContext); err != nil {
 			s.log.Warn("set commit status", "repo", repo.FullName, "build", b.Number, "err", err)
 		}
 	}()
@@ -135,6 +144,9 @@ func (s *Server) jobFor(ctx context.Context, b *store.Build) (*model.Job, error)
 			job.Secrets[name] = string(plain)
 		}
 	}
+	if err := s.addEnvironments(ctx, repo, b, job); err != nil {
+		return nil, err
+	}
 	job.Env = map[string]string{
 		"CI":                  "true",
 		"CI_SERVER":           s.cfg.Host,
@@ -158,7 +170,58 @@ func (s *Server) jobFor(ctx context.Context, b *store.Build) (*model.Job, error)
 	if tag, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
 		job.Env["CI_TAG"] = tag
 	}
+	if b.DeployTo != "" {
+		job.DeployTo = b.DeployTo
+		// The build's own message describes the deploy; steps should see the commit's message.
+		if src, err := s.store.Build(ctx, b.SourceBuildID); err == nil {
+			job.Env["CI_COMMIT_MESSAGE"] = src.Message
+			job.Env["CI_COMMIT_AUTHOR"] = src.Author
+		}
+		job.Env["CI_DEPLOY_TO"] = b.DeployTo
+		job.Env["CI_DEPLOY_KIND"] = b.DeployKind
+		if b.DeployKind == store.DeployRollback {
+			job.Env["CI_ROLLBACK"] = "true"
+		}
+	}
 	return job, nil
+}
+
+// addEnvironments tells the runner the environment rules and hands over the secrets of every
+// environment this build may deploy to: the target of a deploy build, or the unprotected environments
+// whose branch rule matches a normal build. Protected environments' secrets only go to approved deploys.
+func (s *Server) addEnvironments(ctx context.Context, repo *store.Repo, b *store.Build, job *model.Job) error {
+	if b.Fork {
+		job.NoDeploy = true
+		return nil
+	}
+	envs, err := s.store.Environments(ctx, repo.ID)
+	if err != nil {
+		return err
+	}
+	job.Environments = map[string]model.EnvPolicy{}
+	job.EnvSecrets = map[string]map[string]string{}
+	for _, e := range envs {
+		job.Environments[e.Name] = e.Policy()
+		mayDeploy := e.Name == b.DeployTo ||
+			(b.DeployTo == "" && !e.RequireApproval && b.Event != "pull_request" && runner.BranchAllowed(e.Branches, b.Branch))
+		if !mayDeploy {
+			continue
+		}
+		sealed, err := s.store.EnvSecretValues(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		secrets := map[string]string{}
+		for name, v := range sealed {
+			plain, err := s.box.Decrypt(v)
+			if err != nil {
+				return fmt.Errorf("decrypt %s secret %s: %w", e.Name, name, err)
+			}
+			secrets[name] = string(plain)
+		}
+		job.EnvSecrets[e.Name] = secrets
+	}
+	return nil
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }

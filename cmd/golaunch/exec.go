@@ -27,6 +27,7 @@ func runExec(args []string) error {
 	event := fs.String("event", pipeline.EventPush, "event to pretend triggered the build")
 	timeout := fs.Duration("timeout", 60*time.Minute, "stop the build after this long")
 	asJSON := fs.Bool("json", false, "print one JSON event per line instead of coloured text")
+	deployTo := fs.String("deploy-to", "", "run only the steps with this `environment:` (deploy steps are skipped otherwise)")
 	var secrets, envs multiFlag
 	fs.Var(&secrets, "secret", "secret as NAME=VALUE, or NAME to read it from your environment (repeatable)")
 	fs.Var(&envs, "env", "extra environment variable as KEY=VALUE (repeatable)")
@@ -52,6 +53,16 @@ func runExec(args []string) error {
 		return fmt.Errorf("no step named %q in %s", *step, *file)
 	}
 
+	if *deployTo != "" {
+		*event = pipeline.EventDeploy
+		env0 := false
+		for _, s := range cfg.Steps {
+			env0 = env0 || s.Environment == *deployTo
+		}
+		if !env0 {
+			return fmt.Errorf("no steps with `environment: %s` in %s", *deployTo, *file)
+		}
+	}
 	if *branch == "" {
 		*branch = gitOutput(dir, "symbolic-ref", "--short", "HEAD") // works before the first commit too
 	}
@@ -68,6 +79,10 @@ func runExec(args []string) error {
 		"CI_COMMIT_SHA":   gitOutput(dir, "rev-parse", "HEAD"),
 		"CI_BUILD_NUMBER": "0",
 		"CI_WORKSPACE":    runner.WorkspacePath,
+	}
+	if *deployTo != "" {
+		env["CI_DEPLOY_TO"] = *deployTo
+		env["CI_DEPLOY_KIND"] = "deploy"
 	}
 	for _, kv := range envs {
 		k, v, ok := strings.Cut(kv, "=")
@@ -100,15 +115,18 @@ func runExec(args []string) error {
 		rep = &jsonReporter{enc: json.NewEncoder(os.Stdout)}
 	}
 	res := docker.Execute(ctx, runner.Spec{
-		ID:          fmt.Sprintf("local-%d", time.Now().UnixNano()),
-		HostDir:     dir,
-		Pipeline:    cfg,
-		Branch:      *branch,
-		Event:       *event,
-		Env:         env,
-		Secrets:     secretMap,
-		AllowDocker: true, // your own machine
-		OnlyStep:    *step,
+		ID:             fmt.Sprintf("local-%d", time.Now().UnixNano()),
+		HostDir:        dir,
+		Pipeline:       cfg,
+		Branch:         *branch,
+		Event:          *event,
+		Env:            env,
+		Secrets:        secretMap,
+		AllowDocker:    true, // your own machine
+		OnlyStep:       *step,
+		DeployTo:       *deployTo,
+		NoDeploy:       *deployTo == "",
+		NoDeployReason: "deploy steps don't run locally unless you pass --deploy-to",
 	}, rep)
 	rep.summary(res, time.Since(start))
 	if res.Status != model.StatusSuccess {

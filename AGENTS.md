@@ -13,7 +13,7 @@ golaunch is a self-hosted CI/CD tool in Go: one binary with `server`, `runner`, 
 | `cmd/golaunch/` | CLI entry point and commands (`exec`, `init`, `lint`, `server`, `runner`, `repo`, `build`, `secret`) |
 | `pipeline/` | `.golaunch.yml` parsing, validation, warnings, `when` matching |
 | `runner/` | Docker execution (`docker.go`, `execute.go`) and the agent that talks to a server (`agent.go`) |
-| `server/` | HTTP handlers: API, auth, webhooks, runner protocol, SSE stream, embedded web UI (`server/web/`) |
+| `server/` | HTTP handlers: API, auth, webhooks, runner protocol, SSE stream, deployments (`deploy.go`), embedded web UI (`server/web/`) |
 | `store/` | SQLite schema (migrations in `store.go`) and queries |
 | `github/` | GitHub OAuth, REST calls, webhook parsing |
 | `seal/` | Encryption of secrets, cookie signing, token hashing |
@@ -39,6 +39,8 @@ Before finishing a change: `make vet race` passes and `gofmt -l .` prints nothin
 - **Standard library first.** No web frameworks or ORMs. Add a dependency only when it saves real work, and say why.
 - **SQLite runs with one connection** (`SetMaxOpenConns(1)`). Never keep a `*sql.Rows` open while running another query; that deadlocks. Schema changes are a **new** entry at the end of `migrations` in `store/store.go`; never edit an old one.
 - **Statuses** are the `model.Status` constants. Don't write status strings by hand.
+- **Which steps run** is decided in one place, `runner.PlanSteps` (normal vs deploy builds, environment rules, forks, `exec`). Change it there and extend `TestPlanSteps`. Protected-by-default names live in `model.ProtectedByDefault`, shared by server and runner.
+- **Environment secrets** of protected environments must only be sent for approved deploy builds to that environment (`server.addEnvironments`). `TestDeployFlow` checks this.
 - **Pipeline changes** must update, in the same change: `pipeline/pipeline.go`, `schema/golaunch.schema.json` (`TestSchemaMatchesStructs` fails otherwise), `docs/pipeline.md`, and `llms.txt` / `skills/golaunch/SKILL.md` if the key list changes.
 - **CLI commands** that print data take `--json` and use exit codes 0/1/2. Update `docs/cli.md`.
 - **API changes** update `docs/api.md`. The runner protocol (`/api/runner/*`) is internal, but a new server must keep working with the previous runner release.

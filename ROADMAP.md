@@ -11,19 +11,25 @@ golaunch is young. This is what's planned, roughly in order. Ideas and votes are
 - [x] Encrypted secrets, masked in logs; services (databases, caches)
 - [x] `golaunch init`, `golaunch lint`, `--json` everywhere, JSON Schema, agent docs
 
-## Next: real CD
+## Done in v0.2: real CD
 
-- [ ] **Named environments** (staging, production) with their own secrets
-- [ ] **Manual approval step**: "click to deploy to production"
-- [ ] **One-click rollback** to a previous version
-- [ ] **Deployment history**: what's deployed where, by whom, when
-- [ ] **Promote** a tested build from staging to production
+- [x] **Named environments** (staging, production) with their own secrets
+- [x] **Manual approval**: "click to deploy to production", with approvers and no-self-approval
+- [x] **One-click rollback** to a previous version
+- [x] **Deployment history**: what's deployed where, by whom, when
+- [x] **Promote** a tested build from staging to production
 
-## Then: faster builds
+## Next: faster builds
 
 - [ ] Dependency cache between builds (`node_modules`, Go modules, pip, …)
 - [ ] Parallel steps (`depends_on`)
 - [ ] Matrix builds (one pipeline, several versions)
+
+## CD, next steps
+
+- [ ] Deploy notifications (Slack, email, webhook)
+- [ ] Deploy windows / freeze periods
+- [ ] Preview environments per pull request
 
 ## For AI agents
 

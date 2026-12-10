@@ -1,0 +1,24 @@
+# Test every push, deploy to staging automatically from main, deploy to production with approval.
+#   golaunch env set myteam/app staging --branches main
+#   golaunch env set myteam/app production --require-approval=true --branches main
+# Guide: docs/deployments.md
+steps:
+  - name: test
+    image: node:24
+    run:
+      - npm ci
+      - npm test
+
+  - name: deploy-staging
+    image: alpine:3.20
+    environment: staging
+    secrets: [DEPLOY_KEY]
+    run:
+      - ./scripts/deploy.sh staging "$CI_COMMIT_SHA"
+
+  - name: deploy-production
+    image: alpine:3.20
+    environment: production
+    secrets: [DEPLOY_KEY]
+    run:
+      - ./scripts/deploy.sh production "$CI_COMMIT_SHA"

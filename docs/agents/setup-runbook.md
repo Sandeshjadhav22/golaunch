@@ -146,6 +146,16 @@ Check: web UI → **Settings → Runners** shows it online.
 
 **B10. Optional: Docker builds.** If a step uses `docker: true`, an admin runs `golaunch repo trust <owner>/<repo>` after the user agrees (it gives that repository's builds root on the runners).
 
+**B11. Optional: deployments.** If the team wants CD, add `environment: staging` / `environment: production` to the deploy steps, then (after the user agrees on who approves):
+
+```shell
+golaunch env set <owner>/<repo> staging --branches main
+golaunch env set <owner>/<repo> production --require-approval=true --branches main --approvers <logins>
+printf '%s' "$VALUE_FROM_USER" | golaunch env secret add <owner>/<repo> production <NAME>
+```
+
+Check: after a push to `main`, `golaunch env list <owner>/<repo>` shows staging live at the new commit and production unchanged. Deploy with `golaunch deploy <owner>/<repo> <build> --to production --wait --json`; someone runs `golaunch approve`. Guide: [deployments.md](../deployments.md).
+
 ## Path C: without GitHub (GitLab, Gitea, self-hosted git)
 
 Same as Path B without B3 and B6. Add the repository by URL and start builds from the UI, CLI or API (for example from your git host's own webhook or a cron job):
@@ -184,6 +194,10 @@ Then reproduce locally with `golaunch exec --step <failed step>` (add `--branch`
 | Service not reachable | Service not ready yet, or wrong host name | Use the service `name` as host; wait in the step (`until …; do sleep 1; done`) |
 | Build `error: the runner stopped responding` | Runner crashed or lost network for 90s | Restart the runner; it cleans up after itself; restart the build |
 | Secrets show up empty in a PR build | PR from a fork | Expected: forks never get secrets |
+| Deploy step `skipped: production needs approval` | Protected environment | Expected. `golaunch deploy <repo> <build> --to production`, then approve |
+| Deploy stays `blocked` | Waiting for approval | `golaunch approve <repo> <n>` by an allowed approver (not the starter if self-approval is off) |
+| `only deploys from main` | Environment branch rule | Deploy a build from an allowed branch, or change `--branches` |
+| `there is no earlier successful deployment to roll back to` | Only one good deployment so far | Nothing to roll back to yet |
 
 ## Facts to keep handy
 

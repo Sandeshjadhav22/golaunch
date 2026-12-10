@@ -36,6 +36,16 @@ Repository paths use the full name: `/api/repos/{owner}/{name}`.
 | GET | `/api/repos/{owner}/{name}/secrets` | | `[{name, created_at, updated_at}]` (never values) |
 | PUT | `/api/repos/{owner}/{name}/secrets/{NAME}` | `{value}` | `204` |
 | DELETE | `/api/repos/{owner}/{name}/secrets/{NAME}` | | `204` |
+| POST | `/api/repos/{owner}/{name}/builds/{number}/approve` | | Approve a `blocked` deploy (`403` with the reason if you may not) |
+| POST | `/api/repos/{owner}/{name}/builds/{number}/decline` | | Decline a `blocked` deploy |
+| GET | `/api/repos/{owner}/{name}/environments` | | `[environment + {current, last, waiting}]` |
+| GET | `/api/repos/{owner}/{name}/environments/{env}` | | `{environment, can_manage}` |
+| PUT | `/api/repos/{owner}/{name}/environments/{env}` | any of `{require_approval, approvers[], branches[], allow_self_approval}` | Creates or updates the environment |
+| DELETE | `/api/repos/{owner}/{name}/environments/{env}` | | `204`. History stays. |
+| POST | `/api/repos/{owner}/{name}/environments/{env}/rollback` | `{deployment}` (optional) | `201` deploy build |
+| GET / PUT / DELETE | `/api/repos/{owner}/{name}/environments/{env}/secrets[/{NAME}]` | `{value}` for PUT | Environment secrets (never values) |
+| GET | `/api/repos/{owner}/{name}/deployments?environment=&page=` | | Deployment history, newest first |
+| POST | `/api/repos/{owner}/{name}/deployments` | `{environment, build}` (`build` optional) | `201` deploy build (`blocked` if approval is needed) |
 | POST | `/hook/github` | GitHub webhook | Signed with the repository's webhook secret |
 
 ## Objects
@@ -55,12 +65,21 @@ Repository paths use the full name: `/api/repos/{owner}/{name}`.
 }
 ```
 
-Times are Unix seconds; `0` means "not yet". `status` is one of `pending, running, success, failure, error, cancelled, skipped`.
+Deploy builds also have `deploy_to`, `deploy_kind` (`deploy`, `promote`, `rollback`), `source_build_id`, `approved_by` and `approved_at`.
+
+Times are Unix seconds; `0` means "not yet". `status` is one of `pending, running, success, failure, error, cancelled, skipped, blocked, declined`.
+
+**Deployment**
+
+```json
+{ "id": 7, "environment": "production", "build_number": 58, "step": 3, "commit": "9f1c2e0…", "message": "Roll back production to 9f1c2e0 (build #51)",
+  "branch": "main", "kind": "rollback", "status": "success", "started_by": "alice", "approved_by": "bob", "created_at": 1765400100, "finished_at": 1765400130 }
+```
 
 **Step**
 
 ```json
-{ "num": 2, "name": "test", "image": "node:24", "status": "failure", "exit_code": 1, "error": "", "started_at": 1765400010, "finished_at": 1765400050 }
+{ "num": 2, "name": "test", "image": "node:24", "environment": "", "note": "", "status": "failure", "exit_code": 1, "error": "", "started_at": 1765400010, "finished_at": 1765400050 }
 ```
 
 Step `0` is `clone`; if the pipeline has services, the next step is `services`.

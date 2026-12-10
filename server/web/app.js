@@ -111,6 +111,8 @@ const routes = [
   [/^\/repos\/([^/]+\/[^/]+)\/builds\/(\d+)$/, pageBuild],
   [/^\/repos\/([^/]+\/[^/]+)\/secrets$/, pageSecrets],
   [/^\/repos\/([^/]+\/[^/]+)\/settings$/, pageRepoSettings],
+  [/^\/repos\/([^/]+\/[^/]+)\/environments$/, pageEnvironments],
+  [/^\/repos\/([^/]+\/[^/]+)\/environments\/([a-z0-9_-]+)$/, pageEnvironment],
 ];
 
 function go(path) {
@@ -293,7 +295,7 @@ async function pageAdd() {
 async function repoHeader(full, active) {
   const data = await api('GET', apiRepo(full));
   const r = data.repo;
-  const tabs = [['Builds', repoPath(full), 'builds']];
+  const tabs = [['Builds', repoPath(full), 'builds'], ['Environments', repoPath(full) + '/environments', 'environments']];
   if (data.can_manage) {
     tabs.push(['Secrets', repoPath(full) + '/secrets', 'secrets']);
     tabs.push(['Settings', repoPath(full) + '/settings', 'settings']);
@@ -333,7 +335,7 @@ async function pageBuilds(full) {
       : h('ul', { class: 'list' }, builds.map((b) => h('li', {}, link(`${repoPath(full)}/builds/${b.number}`, { class: 'list-item' },
         dot(b.status),
         h('div', { class: 'list-main' },
-          h('div', { class: 'list-title' }, `#${b.number} `, b.message || '(no message)'),
+          h('div', { class: 'list-title' }, `#${b.number} `, b.deploy_to ? h('span', { class: 'badge deploy' }, '→ ' + b.deploy_to) : null, ' ', b.message || '(no message)'),
           h('div', { class: 'list-sub' },
             [b.event === 'pull_request' ? `PR #${b.pr_number}` : b.event, b.branch, short(b.commit), b.author].filter(Boolean).join(' · '))),
         h('div', { class: 'small muted' }, b.started_at ? duration(b.started_at, b.finished_at) : '', h('br'), ago(b.created_at)),
@@ -389,7 +391,8 @@ async function pageBuild(full, number) {
   const drawHead = () => {
     const b = state.build;
     const actions = [];
-    if (b.status === 'pending' || b.status === 'running') {
+    if (b.status === 'success' && !b.deploy_to) actions.push(deployControl(full, b.number));
+    if (b.status === 'pending' || b.status === 'running' || b.status === 'blocked') {
       actions.push(h('button', {
         class: 'danger', disabled: b.cancel_requested, onclick: () => api('POST', base + '/cancel').catch(onError),
       }, b.cancel_requested ? 'Cancelling…' : 'Cancel'));
@@ -403,7 +406,8 @@ async function pageBuild(full, number) {
         },
       }, 'Restart'));
     }
-    const event = b.event === 'pull_request' ? `PR #${b.pr_number} (${b.pr_source_branch} → ${b.branch})` : b.event;
+    let event = b.event === 'pull_request' ? `PR #${b.pr_number} (${b.pr_source_branch} → ${b.branch})` : b.event;
+    if (b.deploy_to) event = `${b.deploy_kind || 'deploy'} → ${b.deploy_to}`;
     headBox.replaceChildren(
       h('div', { class: 'row' }, statusEl(b.status), h('span', { class: 'muted' }, `Build #${b.number}`), h('span', { class: 'spacer' }), actions),
       h('p', { class: 'build-title' }, b.message || '(no message)'),
@@ -415,8 +419,17 @@ async function pageBuild(full, number) {
         b.started_at ? h('span', {}, '⏱ ', duration(b.started_at, b.finished_at)) : h('span', {}, 'queued ' + ago(b.created_at)),
         b.runner ? h('span', {}, 'on ', b.runner) : null,
         b.fork ? h('span', { class: 'badge' }, 'fork: no secrets') : null),
+      b.approved_by ? h('div', { class: 'meta' }, h('span', {}, '✔ approved by ', b.approved_by, ' ', ago(b.approved_at))) : null,
+      b.status === 'blocked' ? h('div', { class: 'approval-box' },
+        h('div', {}, h('strong', {}, `Waiting for approval to deploy to ${b.deploy_to}`), h('div', { class: 'small muted' }, `Started by ${b.created_by}. It runs once someone allowed to approve says yes.`)),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onclick: () => decide('approve') }, 'Approve'),
+        h('button', { class: 'danger', onclick: () => decide('decline') }, 'Decline')) : null,
       b.error ? h('div', { class: 'error-box' }, b.error) : null,
     );
+  };
+  const decide = async (action) => {
+    try { await api('POST', `${base}/${action}`); toast(action === 'approve' ? 'Approved' : 'Declined'); } catch (ex) { onError(ex); }
   };
 
   const pickDefault = () => {
@@ -437,7 +450,8 @@ async function pageBuild(full, number) {
     stepsBox.replaceChildren(...state.steps.map((s) => h('button', {
       class: 'step' + (s.num === state.selected ? ' selected' : ''),
       onclick: () => { state.selected = s.num; state.userPicked = true; drawSteps(); drawLog(); },
-    }, dot(s.status), h('span', { class: 'step-name' }, s.name), h('span', { class: 'step-time' }, s.started_at ? duration(s.started_at, s.finished_at) : ''))));
+      title: s.note || '',
+    }, dot(s.status), h('span', { class: 'step-name' }, s.name, s.environment ? h('span', { class: 'env-tag' }, s.environment) : null), h('span', { class: 'step-time' }, s.started_at ? duration(s.started_at, s.finished_at) : ''))));
   };
 
   const lineEl = (l) => h('div', { class: 'log-line' }, h('span', { class: 'log-num' }, l.line),
@@ -448,7 +462,8 @@ async function pageBuild(full, number) {
     logTitle.textContent = s ? s.name : '';
     logInfo.textContent = s ? [s.image, s.status, s.exit_code ? 'exit ' + s.exit_code : ''].filter(Boolean).join(' · ') : '';
     const lines = state.logs[state.selected] || [];
-    logBody.replaceChildren(...(lines.length ? lines.map(lineEl) : [h('div', { class: 'log-empty' }, s && s.status === 'skipped' ? 'This step was skipped.' : 'No output yet.')]));
+    const empty = s && s.status === 'skipped' ? 'Skipped' + (s.note ? ': ' + s.note : '.') : 'No output yet.';
+    logBody.replaceChildren(...(lines.length ? lines.map(lineEl) : [h('div', { class: 'log-empty' }, empty)]));
     logBody.scrollTop = logBody.scrollHeight;
   };
 
@@ -628,4 +643,180 @@ async function pageSettings() {
   render(h('div', { class: 'stack' }, parts));
   await Promise.all([drawTokens(), drawRunners()]);
   every(5000, () => drawRunners().catch(() => {}));
+}
+
+// ---------- deployments ----------
+
+// deployControl is a small "Deploy to [env] ▸" form for a successful build.
+function deployControl(full, number) {
+  const select = h('select', {}, h('option', { value: '' }, 'Deploy to…'));
+  api('GET', apiRepo(full) + '/environments').then((envs) => {
+    for (const e of envs) select.append(h('option', { value: e.name }, e.name + (e.require_approval ? ' (needs approval)' : '')));
+  }).catch(() => {});
+  return h('form', {
+    class: 'inline', onsubmit: async (ev) => {
+      ev.preventDefault();
+      if (!select.value) return;
+      try {
+        const b = await api('POST', apiRepo(full) + '/deployments', { build: number, environment: select.value });
+        go(`${repoPath(full)}/builds/${b.number}`);
+      } catch (ex) { onError(ex); }
+    },
+  }, select, h('button', { type: 'submit' }, 'Deploy'));
+}
+
+function deployRow(full, d, actions) {
+  return h('tr', {},
+    h('td', {}, statusEl(d.status)),
+    h('td', {}, h('span', { class: 'badge' }, d.kind)),
+    h('td', {}, link(`${repoPath(full)}/builds/${d.build_number}`, {}, '#' + d.build_number), ' ', h('span', { class: 'mono' }, short(d.commit))),
+    h('td', { class: 'muted small' }, d.message),
+    h('td', { class: 'muted' }, d.started_by || '—', d.approved_by ? ` · ✔ ${d.approved_by}` : ''),
+    h('td', { class: 'muted' }, ago(d.created_at)),
+    h('td', {}, actions || null));
+}
+
+async function pageEnvironments(full) {
+  const { head } = await repoHeader(full, 'environments');
+  const box = h('div', { class: 'stack' });
+  const draw = async () => {
+    const envs = await api('GET', apiRepo(full) + '/environments');
+    if (envs.length === 0) {
+      box.replaceChildren(h('div', { class: 'panel empty' },
+        'No environments yet. Add ', h('code', {}, 'environment: staging'), ' to a deploy step in .golaunch.yml and push.'));
+      return;
+    }
+    box.replaceChildren(h('div', { class: 'env-grid' }, envs.map((e) => {
+      const c = e.current;
+      return link(`${repoPath(full)}/environments/${e.name}`, { class: 'panel env-card' },
+        h('div', { class: 'row' }, h('strong', { class: 'env-name' }, e.name),
+          e.require_approval ? h('span', { class: 'badge' }, '🔒 approval') : h('span', { class: 'badge' }, 'auto'),
+          e.waiting ? h('span', { class: 'badge warn' }, `${e.waiting} waiting`) : null),
+        c ? h('div', { class: 'stack-sm' },
+          h('div', {}, h('span', { class: 'mono' }, short(c.commit)), ' · ', c.message || ''),
+          h('div', { class: 'muted small' }, `build #${c.build_number} · ${c.kind} by ${c.started_by || '—'} · ${ago(c.created_at)}`))
+          : h('div', { class: 'muted small' }, 'Nothing deployed yet'),
+        e.last && e.last.status !== 'success' ? h('div', { class: 'small' }, 'Last attempt: ', statusEl(e.last.status)) : null);
+    })));
+  };
+  render(head, box);
+  await draw();
+  every(5000, () => draw().catch(() => {}));
+}
+
+async function pageEnvironment(full, name) {
+  const { head } = await repoHeader(full, 'environments');
+  const base = `${apiRepo(full)}/environments/${name}`;
+  const summary = h('div', { class: 'panel panel-pad stack-sm' });
+  const historyBox = h('div', { class: 'panel' });
+  const settingsBox = h('div', {});
+  let current = null;
+
+  const drawSummary = async () => {
+    const { environment: e } = await api('GET', base);
+    current = e.current;
+    const buildInput = h('input', { placeholder: 'build # (default: latest green)', size: 26 });
+    summary.replaceChildren(
+      h('div', { class: 'row' }, h('h2', {}, e.name), e.require_approval ? h('span', { class: 'badge' }, '🔒 needs approval') : h('span', { class: 'badge' }, 'deploys automatically'),
+        e.branches.length ? h('span', { class: 'badge' }, 'from ' + e.branches.join(', ')) : null),
+      current ? h('div', {}, 'Live now: ', link(`${repoPath(full)}/builds/${current.build_number}`, {}, '#' + current.build_number), ' ', h('span', { class: 'mono' }, short(current.commit)), ' · ', current.message, h('span', { class: 'muted small' }, ` · ${ago(current.created_at)}`))
+        : h('div', { class: 'muted' }, 'Nothing deployed yet.'),
+      h('div', { class: 'row' },
+        h('form', {
+          class: 'inline', onsubmit: async (ev) => {
+            ev.preventDefault();
+            const body = { environment: name };
+            if (buildInput.value.trim()) body.build = Number(buildInput.value.trim().replace('#', ''));
+            try { const b = await api('POST', apiRepo(full) + '/deployments', body); go(`${repoPath(full)}/builds/${b.number}`); } catch (ex) { onError(ex); }
+          },
+        }, buildInput, h('button', { class: 'primary', type: 'submit' }, 'Deploy')),
+        h('span', { class: 'spacer' }),
+        h('button', {
+          onclick: async () => {
+            if (!confirm(`Roll ${name} back to the previous successful deployment?`)) return;
+            try { const b = await api('POST', base + '/rollback', {}); go(`${repoPath(full)}/builds/${b.number}`); } catch (ex) { onError(ex); }
+          },
+        }, '↶ Roll back')));
+  };
+
+  const drawHistory = async () => {
+    const [list, envs] = await Promise.all([
+      api('GET', `${apiRepo(full)}/deployments?environment=${encodeURIComponent(name)}`),
+      api('GET', apiRepo(full) + '/environments'),
+    ]);
+    const others = envs.map((e) => e.name).filter((n) => n !== name);
+    historyBox.replaceChildren(list.length === 0 ? h('div', { class: 'empty' }, 'No deployments yet.') : h('table', { class: 'table' },
+      h('tr', {}, h('th', {}, 'Status'), h('th', {}, 'Kind'), h('th', {}, 'Build'), h('th', {}, 'Message'), h('th', {}, 'By'), h('th', {}, 'When'), h('th', {})),
+      list.map((d) => {
+        const acts = [];
+        if (d.status === 'success' && current && d.id !== current.id && d.commit !== current.commit) {
+          acts.push(h('button', {
+            onclick: async () => {
+              if (!confirm(`Roll ${name} back to ${short(d.commit)}?`)) return;
+              try { const b = await api('POST', base + '/rollback', { deployment: d.id }); go(`${repoPath(full)}/builds/${b.number}`); } catch (ex) { onError(ex); }
+            },
+          }, 'Roll back to this'));
+        }
+        if (d.status === 'success') {
+          for (const o of others) {
+            acts.push(h('button', {
+              onclick: async () => {
+                try { const b = await api('POST', apiRepo(full) + '/deployments', { build: d.build_number, environment: o }); go(`${repoPath(full)}/builds/${b.number}`); } catch (ex) { onError(ex); }
+              },
+            }, 'Promote → ' + o));
+          }
+        }
+        return deployRow(full, d, h('div', { class: 'row' }, acts));
+      })));
+  };
+
+  const drawSettings = async () => {
+    const { environment: e, can_manage: canManage } = await api('GET', base);
+    if (!canManage) { settingsBox.replaceChildren(); return; }
+    const approval = h('input', { type: 'checkbox', checked: e.require_approval });
+    const self = h('input', { type: 'checkbox', checked: e.allow_self_approval });
+    const approvers = h('input', { value: e.approvers.join(', '), placeholder: 'empty: anyone who manages the repo', size: 34 });
+    const branches = h('input', { value: e.branches.join(', '), placeholder: 'empty: any branch, e.g. main, release/*', size: 34 });
+    const secBox = h('div', {});
+    const secName = h('input', { placeholder: 'DEPLOY_KEY', required: true, pattern: '[A-Za-z_][A-Za-z0-9_]*' });
+    const secValue = h('input', { type: 'password', placeholder: 'value', required: true, autocomplete: 'off' });
+    const drawSecrets = async () => {
+      const list = await api('GET', base + '/secrets');
+      secBox.replaceChildren(list.length === 0 ? h('p', { class: 'muted small' }, 'No secrets for this environment. Steps fall back to the repository secrets.') : h('table', { class: 'table' },
+        list.map((x) => h('tr', {}, h('td', { class: 'mono' }, x.name), h('td', { class: 'muted' }, ago(x.updated_at)),
+          h('td', {}, h('button', { class: 'danger', onclick: async () => { if (!confirm(`Delete ${x.name}?`)) return; try { await api('DELETE', `${base}/secrets/${x.name}`); drawSecrets(); } catch (ex) { onError(ex); } } }, 'Delete'))))));
+    };
+    settingsBox.replaceChildren(h('div', { class: 'stack' },
+      h('form', {
+        class: 'panel panel-pad stack', onsubmit: async (ev) => {
+          ev.preventDefault();
+          try {
+            await api('PUT', base, { require_approval: approval.checked, allow_self_approval: self.checked, approvers: approvers.value.split(','), branches: branches.value.split(',') });
+            toast('Saved'); drawSummary();
+          } catch (ex) { onError(ex); }
+        },
+      }, h('h2', {}, 'Rules'),
+      h('label', { class: 'check' }, approval, h('span', {}, 'Require approval: deploys wait until someone approves, and pushes never deploy here on their own')),
+      h('label', { class: 'field' }, h('span', {}, 'Who can approve (GitHub logins, comma-separated)'), approvers),
+      h('label', { class: 'check' }, self, h('span', {}, 'People may approve their own deploys')),
+      h('label', { class: 'field' }, h('span', {}, 'Branches that may deploy here'), branches),
+      h('div', {}, h('button', { class: 'primary', type: 'submit' }, 'Save'))),
+      h('div', { class: 'panel panel-pad stack' }, h('h2', {}, 'Secrets for ' + name),
+        h('p', { class: 'muted small' }, 'These override repository secrets with the same name, but only for steps with ', h('code', {}, 'environment: ' + name), '.'),
+        h('form', {
+          class: 'inline', onsubmit: async (ev) => {
+            ev.preventDefault();
+            try { await api('PUT', `${base}/secrets/${secName.value.trim()}`, { value: secValue.value }); secName.value = ''; secValue.value = ''; toast('Saved'); drawSecrets(); } catch (ex) { onError(ex); }
+          },
+        }, h('label', { class: 'field' }, h('span', {}, 'Name'), secName), h('label', { class: 'field' }, h('span', {}, 'Value'), secValue), h('button', { class: 'primary', type: 'submit' }, 'Save')),
+        secBox)));
+    await drawSecrets();
+  };
+
+  render(head, h('div', { class: 'stack' },
+    h('div', { class: 'crumbs' }, link(`${repoPath(full)}/environments`, {}, 'Environments')),
+    summary, h('h2', {}, 'History'), historyBox, settingsBox));
+  await drawSummary();
+  await Promise.all([drawHistory(), drawSettings()]);
+  every(5000, () => drawSummary().then(drawHistory).catch(() => {}));
 }

@@ -33,23 +33,33 @@ type Build struct {
 	StartedAt       int64        `json:"started_at"`
 	FinishedAt      int64        `json:"finished_at"`
 	HeartbeatAt     int64        `json:"-"`
+
+	// Deploy builds only run one environment's steps for an already-built commit.
+	DeployTo      string `json:"deploy_to"`
+	DeployKind    string `json:"deploy_kind"` // deploy, promote or rollback
+	SourceBuildID int64  `json:"source_build_id"`
+	ApprovedBy    string `json:"approved_by"`
+	ApprovedAt    int64  `json:"approved_at"`
 }
 
 const buildCols = `id, repo_id, number, status, event, ref, branch, commit_sha, message, author, author_avatar, link,
-  pr_number, pr_source_branch, fork, error, runner, cancel_requested, created_by, created_at, started_at, finished_at, heartbeat_at`
+  pr_number, pr_source_branch, fork, error, runner, cancel_requested, created_by, created_at, started_at, finished_at, heartbeat_at,
+  deploy_to, deploy_kind, source_build_id, approved_by, approved_at`
 
 func scanBuild(row interface{ Scan(...any) error }) (*Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.RepoID, &b.Number, &b.Status, &b.Event, &b.Ref, &b.Branch, &b.Commit, &b.Message,
 		&b.Author, &b.AuthorAvatar, &b.Link, &b.PRNumber, &b.PRSourceBranch, &b.Fork, &b.Error, &b.Runner,
-		&b.CancelRequested, &b.CreatedBy, &b.CreatedAt, &b.StartedAt, &b.FinishedAt, &b.HeartbeatAt)
+		&b.CancelRequested, &b.CreatedBy, &b.CreatedAt, &b.StartedAt, &b.FinishedAt, &b.HeartbeatAt,
+		&b.DeployTo, &b.DeployKind, &b.SourceBuildID, &b.ApprovedBy, &b.ApprovedAt)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	return &b, nil
 }
 
-// CreateBuild queues a new pending build and gives it the repository's next build number.
+// CreateBuild queues a new build and gives it the repository's next build number. The status is
+// pending unless the caller set it to blocked (a deploy waiting for approval).
 func (s *Store) CreateBuild(ctx context.Context, b *Build) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -59,14 +69,16 @@ func (s *Store) CreateBuild(ctx context.Context, b *Build) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) + 1 FROM builds WHERE repo_id = ?`, b.RepoID).Scan(&b.Number); err != nil {
 		return err
 	}
-	b.Status = model.StatusPending
+	if b.Status != model.StatusBlocked {
+		b.Status = model.StatusPending
+	}
 	b.CreatedAt = now()
 	res, err := tx.ExecContext(ctx, `
 INSERT INTO builds (repo_id, number, status, event, ref, branch, commit_sha, message, author, author_avatar, link,
-  pr_number, pr_source_branch, fork, created_by, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  pr_number, pr_source_branch, fork, created_by, created_at, deploy_to, deploy_kind, source_build_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		b.RepoID, b.Number, b.Status, b.Event, b.Ref, b.Branch, b.Commit, b.Message, b.Author, b.AuthorAvatar, b.Link,
-		b.PRNumber, b.PRSourceBranch, b2i(b.Fork), b.CreatedBy, b.CreatedAt)
+		b.PRNumber, b.PRSourceBranch, b2i(b.Fork), b.CreatedBy, b.CreatedAt, b.DeployTo, b.DeployKind, b.SourceBuildID)
 	if err != nil {
 		return err
 	}
@@ -143,11 +155,11 @@ func (s *Store) Heartbeat(ctx context.Context, buildID int64, runner string) (ca
 	return cancel, err
 }
 
-// RequestCancel cancels a pending build at once, or flags a running build so its runner stops it.
-// It returns the build after the change.
+// RequestCancel cancels a pending or blocked build at once, or flags a running build so its runner
+// stops it. It returns the build after the change.
 func (s *Store) RequestCancel(ctx context.Context, buildID int64) (*Build, error) {
-	if _, err := s.db.ExecContext(ctx, `UPDATE builds SET status = ?, finished_at = ?, error = 'cancelled before it started' WHERE id = ? AND status = ?`,
-		model.StatusCancelled, now(), buildID, model.StatusPending); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE builds SET status = ?, finished_at = ?, error = 'cancelled before it started' WHERE id = ? AND status IN (?, ?)`,
+		model.StatusCancelled, now(), buildID, model.StatusPending, model.StatusBlocked); err != nil {
 		return nil, err
 	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE builds SET cancel_requested = 1 WHERE id = ? AND status = ?`, buildID, model.StatusRunning); err != nil {
@@ -182,7 +194,35 @@ WHERE id = ?`, status, errMsg, t, commit, buildID); err != nil {
 		model.StatusSkipped, buildID, model.StatusPending); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE deployments SET status = ?, finished_at = ? WHERE build_id = ? AND status = ?`,
+		stepStatus, t, buildID, model.StatusRunning); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE deployments SET commit_sha = ? WHERE build_id = ? AND commit_sha = ''`, commit, buildID); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// Approve moves a blocked deploy into the queue. Returns ErrNotFound if it isn't blocked any more.
+func (s *Store) Approve(ctx context.Context, buildID int64, by string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE builds SET status = ?, approved_by = ?, approved_at = ? WHERE id = ? AND status = ?`,
+		model.StatusPending, by, now(), buildID, model.StatusBlocked)
+	return mustAffect(res, err)
+}
+
+// Decline ends a blocked deploy without running it.
+func (s *Store) Decline(ctx context.Context, buildID int64, by string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE builds SET status = ?, finished_at = ?, error = ? WHERE id = ? AND status = ?`,
+		model.StatusDeclined, now(), "declined by "+by, buildID, model.StatusBlocked)
+	return mustAffect(res, err)
+}
+
+// LatestSuccessfulBuild returns the newest successful normal (not deploy) build on a branch, or ErrNotFound.
+func (s *Store) LatestSuccessfulBuild(ctx context.Context, repoID int64, branch string) (*Build, error) {
+	return scanBuild(s.db.QueryRowContext(ctx, `SELECT `+buildCols+` FROM builds
+WHERE repo_id = ? AND branch = ? AND status = ? AND deploy_to = '' AND commit_sha != '' ORDER BY number DESC LIMIT 1`,
+		repoID, branch, model.StatusSuccess))
 }
 
 // StaleBuilds lists running builds whose runner has not sent a heartbeat since before.
@@ -194,15 +234,28 @@ func (s *Store) StaleBuilds(ctx context.Context, before time.Time) ([]*Build, er
 
 // Step is one step of a build.
 type Step struct {
-	BuildID    int64        `json:"-"`
-	Num        int          `json:"num"`
-	Name       string       `json:"name"`
-	Image      string       `json:"image"`
-	Status     model.Status `json:"status"`
-	ExitCode   int          `json:"exit_code"`
-	Error      string       `json:"error"`
-	StartedAt  int64        `json:"started_at"`
-	FinishedAt int64        `json:"finished_at"`
+	BuildID     int64        `json:"-"`
+	Num         int          `json:"num"`
+	Name        string       `json:"name"`
+	Image       string       `json:"image"`
+	Environment string       `json:"environment"`
+	Note        string       `json:"note"`
+	Status      model.Status `json:"status"`
+	ExitCode    int          `json:"exit_code"`
+	Error       string       `json:"error"`
+	StartedAt   int64        `json:"started_at"`
+	FinishedAt  int64        `json:"finished_at"`
+}
+
+const stepCols = `build_id, num, name, image, environment, note, status, exit_code, error, started_at, finished_at`
+
+func scanStep(row interface{ Scan(...any) error }) (*Step, error) {
+	var st Step
+	err := row.Scan(&st.BuildID, &st.Num, &st.Name, &st.Image, &st.Environment, &st.Note, &st.Status, &st.ExitCode, &st.Error, &st.StartedAt, &st.FinishedAt)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	return &st, nil
 }
 
 // PlanSteps adds the steps a runner reported. Steps that already exist are left alone, so a runner
@@ -218,8 +271,8 @@ func (s *Store) PlanSteps(ctx context.Context, buildID int64, planned []model.Pl
 		if status == "" {
 			status = model.StatusPending
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO steps (build_id, num, name, image, status) VALUES (?, ?, ?, ?, ?)`,
-			buildID, i, p.Name, p.Image, status); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO steps (build_id, num, name, image, environment, note, status) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			buildID, i, p.Name, p.Image, p.Environment, p.Note, status); err != nil {
 			return err
 		}
 	}
@@ -242,31 +295,25 @@ func (s *Store) FinishStep(ctx context.Context, buildID int64, num int, u model.
 
 // Steps lists a build's steps in order.
 func (s *Store) Steps(ctx context.Context, buildID int64) ([]Step, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT build_id, num, name, image, status, exit_code, error, started_at, finished_at FROM steps WHERE build_id = ? ORDER BY num`, buildID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+stepCols+` FROM steps WHERE build_id = ? ORDER BY num`, buildID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Step{}
 	for rows.Next() {
-		var st Step
-		if err := rows.Scan(&st.BuildID, &st.Num, &st.Name, &st.Image, &st.Status, &st.ExitCode, &st.Error, &st.StartedAt, &st.FinishedAt); err != nil {
+		st, err := scanStep(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, st)
+		out = append(out, *st)
 	}
 	return out, rows.Err()
 }
 
 // Step finds one step.
 func (s *Store) Step(ctx context.Context, buildID int64, num int) (*Step, error) {
-	var st Step
-	err := s.db.QueryRowContext(ctx, `SELECT build_id, num, name, image, status, exit_code, error, started_at, finished_at FROM steps WHERE build_id = ? AND num = ?`, buildID, num).
-		Scan(&st.BuildID, &st.Num, &st.Name, &st.Image, &st.Status, &st.ExitCode, &st.Error, &st.StartedAt, &st.FinishedAt)
-	if err != nil {
-		return nil, notFound(err)
-	}
-	return &st, nil
+	return scanStep(s.db.QueryRowContext(ctx, `SELECT `+stepCols+` FROM steps WHERE build_id = ? AND num = ?`, buildID, num))
 }
 
 // ---------- logs ----------

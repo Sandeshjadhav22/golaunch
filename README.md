@@ -38,6 +38,7 @@ Small teams usually choose between **Jenkins** (powerful, but heavy and a lot of
 - **Your machines.** Runners only make outbound calls, so they work behind a firewall or NAT. Your code and secrets stay with you.
 - **Run CI before you push.** `golaunch exec` runs the exact same pipeline on your laptop. No more "push and pray".
 - **Simple pipelines.** One short YAML file. Every step is a Docker image plus shell commands. No plugins to keep upgrading.
+- **CI and CD in one place.** Environments, approvals, promote and one-click rollback, with a history of what's live where.
 - **GitHub built in.** Log in with GitHub, activate a repo in one click, and get ✔/✘ on commits and pull requests.
 - **Ready for AI agents.** `--json` on every command, a JSON Schema, `llms.txt` and a step-by-step setup runbook, so your coding agent can set it up for you.
 
@@ -114,17 +115,22 @@ steps:
     run:
       - npm test
 
-  - name: deploy
+  - name: deploy-staging
     image: alpine:3.20
+    environment: staging           # deploys by itself after tests pass
     secrets: [DEPLOY_TOKEN]        # masked as ******** in logs
-    when:
-      branch: main
-      event: push
     run:
-      - ./scripts/deploy.sh
+      - ./scripts/deploy.sh staging
+
+  - name: deploy-production
+    image: alpine:3.20
+    environment: production        # waits for someone to approve
+    secrets: [DEPLOY_TOKEN]
+    run:
+      - ./scripts/deploy.sh production
 ```
 
-Steps run top to bottom in one shared `/workspace` folder; the first failure stops the build. Every key is in the [pipeline reference](docs/pipeline.md), and there are more [examples](examples/).
+Steps run top to bottom in one shared `/workspace` folder; the first failure stops the build. Steps with `environment:` are deploy steps: staging updates on its own, production waits for approval ([how deployments work](docs/deployments.md)). Every key is in the [pipeline reference](docs/pipeline.md), and there are more [examples](examples/).
 
 ## Everyday commands
 
@@ -140,6 +146,10 @@ Steps run top to bottom in one shared `/workspace` folder; the first failure sto
 | Start a build and wait for it | `golaunch build start myteam/app --wait` |
 | Read a failed build's logs | `golaunch build logs myteam/app 42` |
 | Add a secret | `golaunch secret add myteam/app DEPLOY_TOKEN` |
+| Deploy build 42 to production | `golaunch deploy myteam/app 42 --to production` |
+| Approve a waiting deploy | `golaunch approve myteam/app 57` |
+| Undo the last production deploy | `golaunch rollback myteam/app --env production` |
+| See what's live where | `golaunch env list myteam/app` |
 | Get output a script can read | add `--json` to any of these |
 
 Every command and flag is in the [CLI reference](docs/cli.md).
@@ -156,6 +166,10 @@ Every command and flag is in the [CLI reference](docs/cli.md).
 | **Filters** | Run the pipeline or a step only for some branches (`release/*`) or events. `[skip ci]` in a commit message skips it. |
 | **Many runners** | Add machines anytime; each can run several builds at once. Builds are handed out fairly, oldest first. |
 | **Self-healing** | A crashed runner's builds are marked as errored after 90s; on restart it cleans up its leftover containers. |
+| **Environments** | Staging, production or any name, each with its own secrets, branch rules and approvers. |
+| **Approvals** | Protected environments wait for an approver; optionally forbid approving your own deploy. |
+| **Promote & rollback** | Send what's on staging to production, or go back to any earlier deployment, in one click. Deploys skip the tests, so they're fast. |
+| **Deployment history** | Who deployed which commit where, who approved it, and what's live now. |
 | **Docker builds** | `docker: true` steps can build and push images, on repositories an admin trusts. |
 | **Web UI, CLI, API** | Same features everywhere. The UI is built into the binary; the [REST API](docs/api.md) is plain JSON. |
 
@@ -205,6 +219,7 @@ Most teams now set things up with a coding agent at their side. golaunch is desi
 | Run the pipeline locally | ✅ `golaunch exec` | ❌ | 🟡 third-party | 🟡 basic |
 | Agent-ready (`--json`, schema, runbook) | ✅ | ❌ | 🟡 | 🟡 |
 | Plugins / marketplace | ❌ shell commands only | ✅ huge | ✅ huge | 🟡 some |
+| Environments, approvals, rollback | ✅ built in | 🟡 plugins | ✅ (approvals for private repos need a paid plan) | 🟡 promotions |
 | Matrix, caching, parallel steps | ❌ [planned](ROADMAP.md) | ✅ | ✅ | ✅ |
 | macOS / Windows build machines | ❌ Linux containers | ✅ | ✅ | 🟡 |
 
@@ -212,13 +227,14 @@ Honest summary: if you need a huge plugin ecosystem or macOS builders today, use
 
 ## Roadmap
 
-Next up is **real CD**: named environments, manual approvals, one-click rollback, deployment history and promotion from staging to production. After that come caching, parallel steps and an MCP server for agents. See [ROADMAP.md](ROADMAP.md).
+CD (environments, approvals, promote, rollback, history) shipped in v0.2. Next come caching, parallel steps and matrix builds, then an MCP server so agents can read failed builds and trigger deploys directly. See [ROADMAP.md](ROADMAP.md).
 
 ## Documentation
 
 | Guide | Description |
 | --- | --- |
 | [Pipeline reference](docs/pipeline.md) | Every `.golaunch.yml` key, variables, secrets, limits |
+| [Deployments](docs/deployments.md) | Environments, approvals, promote, rollback, history |
 | [CLI reference](docs/cli.md) | Every command and flag, `--json` formats, exit codes |
 | [Server and runners](docs/server.md) | Install, settings, GitHub app, HTTPS, backups |
 | [REST API](docs/api.md) | Endpoints and the live log stream |

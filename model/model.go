@@ -16,12 +16,14 @@ const (
 	StatusError     Status = "error"     // something outside the steps broke (bad pipeline file, runner lost, ...)
 	StatusCancelled Status = "cancelled" // someone pressed cancel
 	StatusSkipped   Status = "skipped"   // `when` did not match, or an earlier step failed
+	StatusBlocked   Status = "blocked"   // a deploy waiting for someone to approve it
+	StatusDeclined  Status = "declined"  // a deploy someone declined
 )
 
 // Done reports whether the status is final.
 func (s Status) Done() bool {
 	switch s {
-	case StatusSuccess, StatusFailure, StatusError, StatusCancelled, StatusSkipped:
+	case StatusSuccess, StatusFailure, StatusError, StatusCancelled, StatusSkipped, StatusDeclined:
 		return true
 	}
 	return false
@@ -44,6 +46,35 @@ type Job struct {
 	Trusted bool `json:"trusted"`
 	// TimeoutMinutes stops the build after this long.
 	TimeoutMinutes int `json:"timeout_minutes"`
+
+	// DeployTo is set for deploy builds: only the steps for this environment run.
+	DeployTo string `json:"deploy_to,omitempty"`
+	// Environments are the repository's environment rules, used to decide which environment steps a
+	// normal build may run on its own. Environments not listed are unprotected.
+	Environments map[string]EnvPolicy `json:"environments,omitempty"`
+	// EnvSecrets holds secrets per environment, only for environments this build may deploy to.
+	EnvSecrets map[string]map[string]string `json:"env_secrets,omitempty"`
+	// NoDeploy turns off every environment step (pull requests from forks).
+	NoDeploy bool `json:"no_deploy,omitempty"`
+}
+
+// ProtectedByDefault reports whether an environment starts out needing approval before anyone has
+// configured it, so the first push to a new pipeline can't deploy straight to production. The server
+// (when it creates the environment) and the runner (when it hasn't been created yet) both use this.
+func ProtectedByDefault(name string) bool {
+	switch name {
+	case "production", "prod", "live":
+		return true
+	}
+	return false
+}
+
+// EnvPolicy is what a runner needs to know about an environment.
+type EnvPolicy struct {
+	// Protected environments only run in deploy builds someone approved.
+	Protected bool `json:"protected"`
+	// Branches limits which branches may deploy here (glob patterns). Empty means any branch.
+	Branches []string `json:"branches,omitempty"`
 }
 
 // PlannedStep is one entry in the list of steps a runner reports after reading the pipeline file.
@@ -51,6 +82,10 @@ type PlannedStep struct {
 	Name   string `json:"name"`
 	Image  string `json:"image"`
 	Status Status `json:"status"` // pending, or skipped when `when` did not match
+	// Environment is the step's `environment:`, if any.
+	Environment string `json:"environment,omitempty"`
+	// Note explains a skip, e.g. "production needs approval".
+	Note string `json:"note,omitempty"`
 }
 
 // LogLine is one line of output from a step.

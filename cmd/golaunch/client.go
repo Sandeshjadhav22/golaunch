@@ -83,6 +83,8 @@ type apiRepo struct {
 
 type apiBuild struct {
 	Number     int64  `json:"number"`
+	DeployTo   string `json:"deploy_to,omitempty"`
+	DeployKind string `json:"deploy_kind,omitempty"`
 	Status     string `json:"status"`
 	Event      string `json:"event"`
 	Branch     string `json:"branch"`
@@ -455,10 +457,14 @@ func waitBuild(c *apiClient, repoAPI string, number int64, asJSON bool) error {
 			return err
 		}
 		if b.Status != last && !asJSON {
-			fmt.Printf("  %s\n", b.Status)
+			if b.Status == "blocked" {
+				fmt.Println("  waiting for approval (golaunch approve, or the web UI)")
+			} else {
+				fmt.Printf("  %s\n", b.Status)
+			}
 		}
 		last = b.Status
-		if b.Status == "pending" || b.Status == "running" {
+		if b.Status == "pending" || b.Status == "running" || b.Status == "blocked" {
 			time.Sleep(2 * time.Second)
 			continue
 		}

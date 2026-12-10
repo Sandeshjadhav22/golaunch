@@ -69,6 +69,7 @@ Unknown keys are an error, so a typo like `command:` instead of `run:` is caught
 | `secrets` | no | list of names | Repository secrets to expose as environment variables. See [Secrets](#secrets). |
 | `when` | no | [when](#when) | Run only for some branches or events; otherwise the step is **skipped**. |
 | `docker` | no | bool | Mount the Docker socket so the step can `docker build` and `docker push`. On a server this only works for repositories an admin marked as **trusted**. |
+| `environment` | no | string | Makes this a **deploy step** for that environment (`staging`, `production`, …). It gets the environment's secrets, is recorded in its history, and runs by itself only for environments that don't need approval. See [deployments.md](deployments.md). |
 
 **The image needs `/bin/sh`.** Distroless and `scratch` images can't be used as steps (use them in your Dockerfile instead).
 
@@ -98,7 +99,7 @@ run:
 | Key | Type | Matches |
 | --- | --- | --- |
 | `branch` | string or list | Branch names or glob patterns (`main`, `release/*`). For pull requests this is the **target** branch. |
-| `event` | string or list | `push`, `pull_request`, `tag`, `manual` (started from the UI, CLI or API). |
+| `event` | string or list | `push`, `pull_request`, `tag`, `manual` (started from the UI, CLI or API), `deploy` (deploy builds). |
 
 ```yaml
 when:
@@ -107,6 +108,18 @@ when:
 ```
 
 Tag builds have no branch, so a step with `when.branch` set never runs on a tag. Use `when: { event: tag }` for release steps.
+
+## Deploy steps
+
+Add `environment:` to a step to make it a deploy step. Normal builds run it only for environments that don't need approval (`production`, `prod` and `live` need approval by default); everything else goes through a deploy build that runs only that environment's steps, after approval if required. `golaunch exec` skips deploy steps unless you pass `--deploy-to`. The full guide is [deployments.md](deployments.md).
+
+```yaml
+  - name: deploy-production
+    image: alpine:3.20
+    environment: production
+    secrets: [DEPLOY_KEY]
+    run: [./deploy.sh production "$CI_COMMIT_SHA"]
+```
 
 ## Secrets
 
@@ -143,8 +156,12 @@ Every step gets these:
 | `CI_WORKSPACE` | `/workspace` | |
 | `CI_SERVER` | `https://ci.example.com` | Server builds only. |
 | `CI_LOCAL` | `true` | `golaunch exec` only. |
+| `CI_ENVIRONMENT` | `staging` | Steps with `environment:` only. |
+| `CI_DEPLOY_TO` | `production` | Deploy builds only. |
+| `CI_DEPLOY_KIND` | `rollback` | Deploy builds only: `deploy`, `promote` or `rollback`. |
+| `CI_ROLLBACK` | `true` | Rollbacks only. |
 
-Priority when names clash (highest last): built-in variables → top-level `env` → step `env` → secrets.
+Priority when names clash (highest last): built-in variables → top-level `env` → step `env` → repository secrets → environment secrets.
 
 ## Skipping CI
 
@@ -169,3 +186,5 @@ A push whose commit message contains `[skip ci]` or `[ci skip]` doesn't start a 
 | `error` | Something outside your steps broke: invalid pipeline, clone failed, runner disappeared, timeout. |
 | `cancelled` | Someone pressed cancel. |
 | `skipped` | The top-level `when` didn't match (also used for steps that didn't run). |
+| `blocked` | A deploy waiting for approval. |
+| `declined` | A deploy someone declined. |

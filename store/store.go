@@ -143,6 +143,51 @@ CREATE TABLE runners (
   last_seen_at     INTEGER NOT NULL
 );
 `,
+	// 2: deployments (environments, approvals, history, rollback).
+	`
+ALTER TABLE builds ADD COLUMN deploy_to       TEXT    NOT NULL DEFAULT '';
+ALTER TABLE builds ADD COLUMN deploy_kind     TEXT    NOT NULL DEFAULT '';
+ALTER TABLE builds ADD COLUMN source_build_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE builds ADD COLUMN approved_by     TEXT    NOT NULL DEFAULT '';
+ALTER TABLE builds ADD COLUMN approved_at     INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE steps  ADD COLUMN environment     TEXT    NOT NULL DEFAULT '';
+ALTER TABLE steps  ADD COLUMN note            TEXT    NOT NULL DEFAULT '';
+CREATE TABLE environments (
+  id                  INTEGER PRIMARY KEY,
+  repo_id             INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  name                TEXT    NOT NULL,
+  require_approval    INTEGER NOT NULL DEFAULT 0,
+  approvers           TEXT    NOT NULL DEFAULT '',
+  branches            TEXT    NOT NULL DEFAULT '',
+  allow_self_approval INTEGER NOT NULL DEFAULT 1,
+  created_at          INTEGER NOT NULL,
+  UNIQUE (repo_id, name)
+);
+CREATE TABLE env_secrets (
+  env_id     INTEGER NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+  name       TEXT    NOT NULL,
+  value      BLOB    NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (env_id, name)
+);
+CREATE TABLE deployments (
+  id          INTEGER PRIMARY KEY,
+  repo_id     INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+  environment TEXT    NOT NULL,
+  build_id    INTEGER NOT NULL REFERENCES builds(id) ON DELETE CASCADE,
+  step_num    INTEGER NOT NULL,
+  commit_sha  TEXT    NOT NULL DEFAULT '',
+  kind        TEXT    NOT NULL,
+  status      TEXT    NOT NULL,
+  started_by  TEXT    NOT NULL DEFAULT '',
+  approved_by TEXT    NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  finished_at INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (build_id, step_num)
+);
+CREATE INDEX deployments_by_env ON deployments (repo_id, environment, id);
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

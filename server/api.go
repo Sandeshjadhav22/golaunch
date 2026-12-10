@@ -428,6 +428,18 @@ func (s *Server) handleRestartBuild(w http.ResponseWriter, r *http.Request, u *s
 		Event: old.Event, Ref: old.Ref, Branch: old.Branch, Commit: old.Commit, Message: old.Message,
 		Author: old.Author, AuthorAvatar: old.AuthorAvatar, Link: old.Link, PRNumber: old.PRNumber,
 		PRSourceBranch: old.PRSourceBranch, Fork: old.Fork, CreatedBy: u.Login,
+		DeployTo: old.DeployTo, DeployKind: old.DeployKind, SourceBuildID: old.SourceBuildID,
+	}
+	// Restarting a deploy needs a fresh approval if the environment asks for one.
+	if old.DeployTo != "" {
+		e, err := s.store.EnsureEnvironment(r.Context(), repo.ID, old.DeployTo)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if e.RequireApproval {
+			b.Status = model.StatusBlocked
+		}
 	}
 	if err := s.queueBuild(r.Context(), repo, b); err != nil {
 		s.serverError(w, r, err)

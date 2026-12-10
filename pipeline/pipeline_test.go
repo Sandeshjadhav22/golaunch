@@ -87,7 +87,7 @@ steps:
   - image: alpine
     run: [x]
     when:
-      event: [deploy]
+      event: [release]
 services:
   - name: a
     image: redis
@@ -102,7 +102,7 @@ services:
 		"image is required",
 		"run needs at least one command",
 		"name is required",
-		`unknown event "deploy"`,
+		`unknown event "release"`,
 		"already used by a step or service",
 	} {
 		if !strings.Contains(msg, want) {
@@ -136,5 +136,25 @@ func TestWarnings(t *testing.T) {
 	w := strings.Join(Warnings(cfg), "\n")
 	if !strings.Contains(w, `image "alpine" has no tag`) || strings.Contains(w, "localhost:5000/tool:1.0\" has no tag") || !strings.Contains(w, "docker: true") {
 		t.Fatalf("warnings:\n%s", w)
+	}
+}
+
+func TestEnvironmentKey(t *testing.T) {
+	cfg, err := Parse([]byte("steps:\n  - name: ship\n    image: alpine:3.20\n    environment: eu-production\n    run: [./deploy.sh]\n"))
+	if err != nil || cfg.Steps[0].Environment != "eu-production" {
+		t.Fatalf("environment not parsed: %v %+v", err, cfg)
+	}
+	for _, bad := range []string{"Production", "prod env", "-x", ""} {
+		if bad == "" {
+			continue
+		}
+		_, err := Parse([]byte("steps:\n  - name: ship\n    image: alpine:3.20\n    environment: \"" + bad + "\"\n    run: [x]\n"))
+		if err == nil || !strings.Contains(err.Error(), "environment") {
+			t.Errorf("environment %q should be rejected, got %v", bad, err)
+		}
+	}
+	cfg, _ = Parse([]byte("steps:\n  - name: ship\n    image: alpine:3.20\n    environment: staging\n    when: {branch: main}\n    run: [x]\n"))
+	if w := strings.Join(Warnings(cfg), "\n"); !strings.Contains(w, "only applies to normal builds") {
+		t.Errorf("expected a warning about when on deploy steps, got %q", w)
 	}
 }

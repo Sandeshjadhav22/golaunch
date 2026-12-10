@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Sandeshjadhav22/golaunch/model"
+	"github.com/Sandeshjadhav22/golaunch/pipeline"
 	"github.com/Sandeshjadhav22/golaunch/store"
 )
 
@@ -91,6 +92,15 @@ func (s *Server) handleRunnerPlan(w http.ResponseWriter, r *http.Request, name s
 		s.serverError(w, r, err)
 		return
 	}
+	// Environments appear in the UI as soon as a pipeline mentions them.
+	for _, p := range planned {
+		if p.Environment != "" && pipeline.ValidEnvironmentName(p.Environment) {
+			if _, err := s.store.EnsureEnvironment(r.Context(), b.RepoID, p.Environment); err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+		}
+	}
 	s.hub.publish(b.ID, event{changed: true})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -108,6 +118,19 @@ func (s *Server) handleRunnerStepStart(w http.ResponseWriter, r *http.Request, n
 	if err := s.store.StartStep(r.Context(), b.ID, num); err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	if st, err := s.store.Step(r.Context(), b.ID, num); err == nil && st.Environment != "" {
+		kind := b.DeployKind
+		if kind == "" {
+			kind = store.DeployAuto
+		}
+		if err := s.store.StartDeployment(r.Context(), &store.Deployment{
+			RepoID: b.RepoID, Environment: st.Environment, BuildID: b.ID, StepNum: num, Commit: b.Commit,
+			Kind: kind, StartedBy: b.CreatedBy, ApprovedBy: b.ApprovedBy,
+		}); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 	}
 	s.hub.publish(b.ID, event{changed: true})
 	w.WriteHeader(http.StatusNoContent)
@@ -133,6 +156,10 @@ func (s *Server) handleRunnerStepDone(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 	if err := s.store.FinishStep(r.Context(), b.ID, num, u); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if err := s.store.FinishDeployment(r.Context(), b.ID, num, u.Status); err != nil {
 		s.serverError(w, r, err)
 		return
 	}

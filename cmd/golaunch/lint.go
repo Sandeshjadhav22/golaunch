@@ -22,11 +22,12 @@ type lintResult struct {
 }
 
 type lintStep struct {
-	Name    string   `json:"name"`
-	Image   string   `json:"image"`
-	Secrets []string `json:"secrets"`
-	Docker  bool     `json:"docker"`
-	When    string   `json:"when,omitempty"`
+	Name        string   `json:"name"`
+	Image       string   `json:"image"`
+	Secrets     []string `json:"secrets"`
+	Docker      bool     `json:"docker"`
+	Environment string   `json:"environment,omitempty"`
+	When        string   `json:"when,omitempty"`
 }
 
 func runLint(args []string) error {
@@ -54,7 +55,7 @@ func runLint(args []string) error {
 		res.Valid = true
 		res.Warnings = nonNil(pipeline.Warnings(cfg))
 		for _, s := range cfg.Steps {
-			res.Steps = append(res.Steps, lintStep{Name: s.Name, Image: s.Image, Secrets: nonNil(s.Secrets), Docker: s.Docker, When: describeWhen(s.When)})
+			res.Steps = append(res.Steps, lintStep{Name: s.Name, Image: s.Image, Secrets: nonNil(s.Secrets), Docker: s.Docker, Environment: s.Environment, When: describeWhen(s.When)})
 		}
 		for _, s := range cfg.Services {
 			res.Services = append(res.Services, s.Name+" ("+s.Image+")")
@@ -69,8 +70,11 @@ func runLint(args []string) error {
 		fmt.Printf("✔ %s is valid: %d step(s), %d service(s)\n", res.File, len(res.Steps), len(res.Services))
 		for _, s := range res.Steps {
 			extra := ""
+			if s.Environment != "" {
+				extra += "  deploys to " + s.Environment
+			}
 			if s.When != "" {
-				extra = "  only " + s.When
+				extra += "  only " + s.When
 			}
 			fmt.Printf("  - %s (%s)%s\n", s.Name, s.Image, extra)
 		}

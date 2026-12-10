@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +47,71 @@ type Spec struct {
 	AllowDocker bool
 	// OnlyStep runs just this step and skips the rest (`golaunch exec --step`).
 	OnlyStep string
+
+	// DeployTo makes this a deploy build: only the steps for this environment run, and the pipeline's
+	// `when`, the other steps and the services are skipped.
+	DeployTo string
+	// Environments are the rules for environment steps in normal builds. Missing means unprotected.
+	Environments map[string]model.EnvPolicy
+	// EnvSecrets are secrets per environment; they override repository secrets of the same name.
+	EnvSecrets map[string]map[string]string
+	// NoDeploy skips every environment step in a normal build, with NoDeployReason as the note.
+	NoDeploy       bool
+	NoDeployReason string
+}
+
+// PlanSteps decides which pipeline steps run and explains every skip. It needs no Docker, so the rules
+// are easy to test.
+func PlanSteps(spec Spec, cfg *pipeline.Config) []model.PlannedStep {
+	out := make([]model.PlannedStep, 0, len(cfg.Steps))
+	for _, s := range cfg.Steps {
+		p := model.PlannedStep{Name: s.Name, Image: s.Image, Environment: s.Environment, Status: model.StatusPending}
+		skip := func(note string) { p.Status, p.Note = model.StatusSkipped, note }
+		switch {
+		case spec.OnlyStep != "" && s.Name != spec.OnlyStep:
+			skip("not selected")
+		case spec.DeployTo != "":
+			if s.Environment != spec.DeployTo {
+				skip("this is a deploy to " + spec.DeployTo + ", which only runs its own steps")
+			}
+		case s.Environment == "":
+			if !s.When.Match(spec.Branch, spec.Event) {
+				skip("`when` does not match")
+			}
+		case spec.NoDeploy:
+			skip(spec.NoDeployReason)
+		case spec.Event == pipeline.EventPullRequest:
+			skip("pull requests don't deploy; merge first")
+		default:
+			pol, known := spec.Environments[s.Environment]
+			if !known {
+				pol.Protected = model.ProtectedByDefault(s.Environment)
+			}
+			switch {
+			case pol.Protected:
+				skip(s.Environment + " needs approval: start a deploy to " + s.Environment)
+			case !BranchAllowed(pol.Branches, spec.Branch):
+				skip(s.Environment + " only deploys from " + strings.Join(pol.Branches, ", "))
+			case !s.When.Match(spec.Branch, spec.Event):
+				skip("`when` does not match")
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// BranchAllowed reports whether branch matches one of the patterns; no patterns allows every branch.
+func BranchAllowed(patterns []string, branch string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	for _, p := range patterns {
+		if ok, _ := path.Match(p, branch); ok && branch != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Clone says what to clone.
@@ -143,24 +210,23 @@ func (d *Docker) Execute(ctx context.Context, spec Spec, rep Reporter) model.Bui
 			return model.BuildResult{Status: model.StatusError, Error: err.Error(), Commit: commit}
 		}
 	}
-	if !cfg.When.Match(spec.Branch, spec.Event) {
+	deploy := spec.DeployTo != ""
+	if !deploy && !cfg.When.Match(spec.Branch, spec.Event) {
 		return model.BuildResult{Status: model.StatusSkipped, Error: fmt.Sprintf("the pipeline's `when` does not match branch %q and event %q", spec.Branch, spec.Event), Commit: commit}
 	}
 
-	// 3. Plan the rest.
+	// 3. Plan the rest. Deploy builds don't start services: they only run the deploy steps.
+	stepPlan := PlanSteps(spec, cfg)
+	if deploy && !slices.ContainsFunc(stepPlan, func(p model.PlannedStep) bool { return p.Status == model.StatusPending }) {
+		return model.BuildResult{Status: model.StatusError, Error: fmt.Sprintf("%s has no steps with `environment: %s`", pipeline.FileName, spec.DeployTo), Commit: commit}
+	}
 	servicesIdx := -1
-	if len(cfg.Services) > 0 {
+	if len(cfg.Services) > 0 && !deploy {
 		planned = append(planned, model.PlannedStep{Name: "services", Image: "", Status: model.StatusPending})
 		servicesIdx = len(planned) - 1
 	}
 	first := len(planned)
-	for _, s := range cfg.Steps {
-		status := model.StatusPending
-		if !s.When.Match(spec.Branch, spec.Event) || (spec.OnlyStep != "" && s.Name != spec.OnlyStep) {
-			status = model.StatusSkipped
-		}
-		planned = append(planned, model.PlannedStep{Name: s.Name, Image: s.Image, Status: status})
-	}
+	planned = append(planned, stepPlan...)
 	r.Plan(planned)
 	skipRest := func(from int) {
 		for i := from; i < len(planned); i++ {
@@ -262,14 +328,21 @@ func (d *Docker) readPipelineFile(ctx context.Context, env *buildEnv) ([]byte, e
 }
 
 // stepEnv merges, lowest priority first: built-in CI variables, pipeline env, step env, then the
-// secrets the step asked for. Secrets the repository doesn't have are left unset.
+// secrets the step asked for (an environment's own secret wins over the repository's). Secrets that
+// don't exist are left unset.
 func stepEnv(spec Spec, cfg *pipeline.Config, s pipeline.Step) map[string]string {
 	env := map[string]string{}
 	maps.Copy(env, spec.Env)
 	maps.Copy(env, cfg.Env)
 	maps.Copy(env, s.Env)
+	if s.Environment != "" {
+		env["CI_ENVIRONMENT"] = s.Environment
+	}
 	for _, name := range s.Secrets {
 		if v, ok := spec.Secrets[name]; ok {
+			env[name] = v
+		}
+		if v, ok := spec.EnvSecrets[s.Environment][name]; ok && s.Environment != "" {
 			env[name] = v
 		}
 	}
@@ -294,6 +367,11 @@ func newMasker(spec Spec) *masker {
 	var values []string
 	for _, v := range spec.Secrets {
 		values = append(values, v)
+	}
+	for _, secrets := range spec.EnvSecrets {
+		for _, v := range secrets {
+			values = append(values, v)
+		}
 	}
 	if spec.Clone != nil && spec.Clone.Password != "" {
 		values = append(values, spec.Clone.Password, gitAuth(spec.Clone))

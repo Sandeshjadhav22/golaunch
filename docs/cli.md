@@ -11,6 +11,12 @@ golaunch runner    Start a runner that takes jobs from a server
 golaunch repo      List and add repositories on a server
 golaunch build     List, start, restart and cancel builds
 golaunch secret    Manage a repository's secrets
+golaunch deploy    Deploy or promote a build to an environment
+golaunch approve   Approve a deploy that is waiting
+golaunch decline   Decline a deploy that is waiting
+golaunch rollback  Go back to an earlier deployment
+golaunch deployments  Show deployment history
+golaunch env       List and configure environments and their secrets
 golaunch version   Print the version
 ```
 
@@ -67,6 +73,7 @@ Runs the pipeline in the current folder with Docker, like the server would. The 
 | `--secret` | | `NAME=value`, or `NAME` to read from your environment. Repeatable. |
 | `--env` | | Extra variable `KEY=value`. Repeatable. |
 | `--timeout` | `60m` | Stop after this long |
+| `--deploy-to` | | Run only the steps with this `environment:`, like a deploy build. Without it, deploy steps are skipped locally. |
 | `--json` | | One JSON event per line (see below) |
 
 `exec --json` events, one per line:
@@ -140,3 +147,22 @@ golaunch secret rm   myteam/app DOCKER_PASSWORD
 ```
 
 Avoid `--value` on shared machines: it ends up in your shell history.
+
+### Deployments
+
+See [deployments.md](deployments.md) for how environments work.
+
+```shell
+golaunch deploy      myteam/app 42 --to production [--wait]   # deploy or promote build #42's commit
+golaunch deploy      myteam/app --to staging                  # newest green build of the environment's branch
+golaunch approve     myteam/app 57
+golaunch decline     myteam/app 57
+golaunch rollback    myteam/app --env production [--to <deployment id>] [--wait]
+golaunch deployments myteam/app [--env production]
+
+golaunch env list    myteam/app
+golaunch env set     myteam/app production --require-approval=true --approvers alice,bob --branches main --self-approval=false
+golaunch env secret  add|list|rm myteam/app production DEPLOY_KEY
+```
+
+`--wait` keeps waiting while a deploy is `blocked` and exits `1` if it fails or is declined.

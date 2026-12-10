@@ -49,7 +49,7 @@ func runRunner(args []string) error {
 	}
 	agent := &runner.Agent{
 		Server: *serverURL, Secret: secret, Name: *name, Capacity: *capacity,
-		Version: version, Docker: docker, Log: log,
+		Version: currentVersion(), Docker: docker, Log: log,
 	}
 	return agent.Run(ctx)
 }

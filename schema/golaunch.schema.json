@@ -5,7 +5,9 @@
   "description": "A golaunch pipeline: steps that run one after another in Docker containers, plus optional services. Full reference: https://github.com/Sandeshjadhav22/golaunch/blob/main/docs/pipeline.md",
   "type": "object",
   "additionalProperties": false,
-  "required": ["steps"],
+  "required": [
+    "steps"
+  ],
   "properties": {
     "when": {
       "$ref": "#/definitions/when",
@@ -19,12 +21,16 @@
       "type": "array",
       "minItems": 1,
       "description": "Steps run top to bottom in the same /workspace folder. The first failing step stops the build.",
-      "items": { "$ref": "#/definitions/step" }
+      "items": {
+        "$ref": "#/definitions/step"
+      }
     },
     "services": {
       "type": "array",
       "description": "Containers started before the first step and stopped at the end. Steps reach a service by its name, e.g. postgres:5432.",
-      "items": { "$ref": "#/definitions/service" }
+      "items": {
+        "$ref": "#/definitions/service"
+      }
     }
   },
   "definitions": {
@@ -35,13 +41,24 @@
     },
     "env": {
       "type": "object",
-      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-      "additionalProperties": { "type": "string" }
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "stringOrList": {
       "oneOf": [
-        { "type": "string" },
-        { "type": "array", "items": { "type": "string" } }
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     },
     "when": {
@@ -53,10 +70,29 @@
           "description": "Branch names or glob patterns such as release/*. For pull requests this is the target branch."
         },
         "event": {
-          "description": "push, pull_request, tag or manual.",
+          "description": "push, pull_request, tag, manual or deploy.",
           "oneOf": [
-            { "enum": ["push", "pull_request", "tag", "manual"] },
-            { "type": "array", "items": { "enum": ["push", "pull_request", "tag", "manual"] } }
+            {
+              "enum": [
+                "push",
+                "pull_request",
+                "tag",
+                "manual",
+                "deploy"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "push",
+                  "pull_request",
+                  "tag",
+                  "manual",
+                  "deploy"
+                ]
+              }
+            }
           ]
         }
       }
@@ -64,39 +100,80 @@
     "step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "image", "run"],
+      "required": [
+        "name",
+        "image",
+        "run"
+      ],
       "properties": {
-        "name": { "$ref": "#/definitions/name" },
-        "image": { "type": "string", "minLength": 1, "description": "Docker image to run the commands in. Pin a tag, e.g. node:24." },
+        "name": {
+          "$ref": "#/definitions/name"
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Docker image to run the commands in. Pin a tag, e.g. node:24."
+        },
         "run": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Shell commands (/bin/sh). Each is printed before it runs; the step stops at the first failing command."
         },
-        "env": { "$ref": "#/definitions/env" },
+        "env": {
+          "$ref": "#/definitions/env"
+        },
         "secrets": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
           "description": "Names of repository secrets to expose as environment variables. Masked in logs. Never given to pull requests from forks."
         },
-        "when": { "$ref": "#/definitions/when", "description": "Run this step only for these branches/events; otherwise it is skipped." },
+        "when": {
+          "$ref": "#/definitions/when",
+          "description": "Run this step only for these branches/events; otherwise it is skipped."
+        },
         "docker": {
           "type": "boolean",
           "default": false,
           "description": "Mount the host's Docker socket so the step can build/push images. On a server, only works for repositories an admin marked as trusted."
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+          "description": "Makes this a deploy step for that environment (e.g. staging, production). It gets the environment's secrets, is recorded in its deployment history, and only runs on its own in normal builds if the environment is unprotected; protected environments need an approved deploy. Skipped by `golaunch exec` unless --deploy-to is given."
         }
       }
     },
     "service": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "image"],
+      "required": [
+        "name",
+        "image"
+      ],
       "properties": {
-        "name": { "$ref": "#/definitions/name" },
-        "image": { "type": "string", "minLength": 1 },
-        "env": { "$ref": "#/definitions/env" },
-        "command": { "type": "array", "items": { "type": "string" }, "description": "Override the image's command." }
+        "name": {
+          "$ref": "#/definitions/name"
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "$ref": "#/definitions/env"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Override the image's command."
+        }
       }
     }
   }

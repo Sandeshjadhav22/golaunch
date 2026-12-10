@@ -23,9 +23,10 @@ const (
 	EventPullRequest = "pull_request"
 	EventTag         = "tag"
 	EventManual      = "manual"
+	EventDeploy      = "deploy" // a deploy, promote or rollback started from the UI, CLI or API
 )
 
-var knownEvents = []string{EventPush, EventPullRequest, EventTag, EventManual}
+var knownEvents = []string{EventPush, EventPullRequest, EventTag, EventManual, EventDeploy}
 
 // Config is a parsed .golaunch.yml file.
 type Config struct {
@@ -46,6 +47,9 @@ type Step struct {
 	// Docker mounts the host's Docker socket so the step can build and push images.
 	// On a server this only works for repositories an admin marked as trusted.
 	Docker bool `yaml:"docker"`
+	// Environment makes this a deploy step for that environment (staging, production, ...). It gets
+	// the environment's secrets and is recorded in its deployment history.
+	Environment string `yaml:"environment"`
 }
 
 // Service is a container that runs next to the steps for the whole build (a database, a cache, ...).
@@ -104,6 +108,12 @@ func (w When) Match(branch, event string) bool {
 var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// environmentPattern is for deploy environment names like "staging" or "eu-production".
+var environmentPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// ValidEnvironmentName reports whether name can be used as a deploy environment.
+func ValidEnvironmentName(name string) bool { return environmentPattern.MatchString(name) }
 
 // Parse reads and validates a .golaunch.yml file.
 func Parse(data []byte) (*Config, error) {
@@ -180,6 +190,9 @@ func (c *Config) Validate() error {
 		}
 		checkWhen(where+": when", s.When)
 		checkEnv(where+": env", s.Env)
+		if s.Environment != "" && !environmentPattern.MatchString(s.Environment) {
+			add("%s: environment %q may only use lowercase letters, numbers, '-' and '_'", where, s.Environment)
+		}
 	}
 	for i, s := range c.Services {
 		where := fmt.Sprintf("services[%d]", i)
@@ -245,6 +258,9 @@ func Warnings(c *Config) []string {
 		check(where, s.Image)
 		if s.Docker {
 			out = append(out, where+": uses `docker: true`, which only runs on repositories an admin marked as trusted")
+		}
+		if s.Environment != "" && len(s.When.Branch)+len(s.When.Event) > 0 {
+			out = append(out, where+": `when` only applies to normal builds; deploy builds for "+s.Environment+" run this step regardless")
 		}
 	}
 	for _, s := range c.Services {

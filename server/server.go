@@ -118,6 +118,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{owner}/{name}/builds/{number}/logs/{step}", s.authed(s.withRepo(s.withBuild(s.handleStepLogs))))
 	mux.HandleFunc("GET /api/repos/{owner}/{name}/builds/{number}/stream", s.authed(s.withRepo(s.withBuild(s.handleStream))))
 
+	mux.HandleFunc("POST /api/repos/{owner}/{name}/builds/{number}/approve", s.authed(s.withRepo(s.withBuild(s.handleApprove))))
+	mux.HandleFunc("POST /api/repos/{owner}/{name}/builds/{number}/decline", s.authed(s.withRepo(s.withBuild(s.handleDecline))))
+
+	mux.HandleFunc("GET /api/repos/{owner}/{name}/environments", s.authed(s.withRepo(s.handleListEnvironments)))
+	mux.HandleFunc("GET /api/repos/{owner}/{name}/environments/{env}", s.authed(s.withRepo(s.withEnv(s.handleGetEnvironment))))
+	mux.HandleFunc("PUT /api/repos/{owner}/{name}/environments/{env}", s.authed(s.withRepo(s.handlePutEnvironment)))
+	mux.HandleFunc("DELETE /api/repos/{owner}/{name}/environments/{env}", s.authed(s.withRepo(s.withEnv(s.handleDeleteEnvironment))))
+	mux.HandleFunc("POST /api/repos/{owner}/{name}/environments/{env}/rollback", s.authed(s.withRepo(s.withEnv(s.handleRollback))))
+	mux.HandleFunc("GET /api/repos/{owner}/{name}/environments/{env}/secrets", s.authed(s.withRepo(s.withEnv(s.handleListEnvSecrets))))
+	mux.HandleFunc("PUT /api/repos/{owner}/{name}/environments/{env}/secrets/{secret}", s.authed(s.withRepo(s.withEnv(s.handlePutEnvSecret))))
+	mux.HandleFunc("DELETE /api/repos/{owner}/{name}/environments/{env}/secrets/{secret}", s.authed(s.withRepo(s.withEnv(s.handleDeleteEnvSecret))))
+	mux.HandleFunc("GET /api/repos/{owner}/{name}/deployments", s.authed(s.withRepo(s.handleListDeployments)))
+	mux.HandleFunc("POST /api/repos/{owner}/{name}/deployments", s.authed(s.withRepo(s.handleDeploy)))
+
 	mux.HandleFunc("GET /api/repos/{owner}/{name}/secrets", s.authed(s.withRepo(s.handleListSecrets)))
 	mux.HandleFunc("PUT /api/repos/{owner}/{name}/secrets/{secret}", s.authed(s.withRepo(s.handlePutSecret)))
 	mux.HandleFunc("DELETE /api/repos/{owner}/{name}/secrets/{secret}", s.authed(s.withRepo(s.handleDeleteSecret)))
