@@ -1,0 +1,34 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: pipeline
+    attributes:
+      label: Pipeline (.golaunch.yml), if relevant
+      description: Remove secrets first.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error output
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: golaunch version
+      description: Output of `golaunch version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Where does it run?
+      description: e.g. server in Docker on Ubuntu 24.04, runner on macOS with Docker Desktop

@@ -1,0 +1,16 @@
+# Built binaries
+/bin/
+/dist/
+
+# Local server data (database, generated keys)
+/golaunch-data/
+*.db
+*.db-shm
+*.db-wal
+
+# Local env files
+.env
+.env.*
+!.env.example
+
+.DS_Store

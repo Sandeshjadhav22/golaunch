@@ -1,0 +1,22 @@
+# Test on every push and pull request; build and push an image only on main.
+# The repository must be marked as trusted (docker: true mounts the Docker socket),
+# and needs a DOCKER_PASSWORD secret.
+steps:
+  - name: test
+    image: node:24
+    run:
+      - npm ci
+      - npm test
+
+  - name: publish
+    image: docker:27
+    docker: true
+    secrets: [DOCKER_PASSWORD]
+    when:
+      branch: main
+      event: push
+    run:
+      - echo "$DOCKER_PASSWORD" | docker login -u myteam --password-stdin
+      - docker build -t myteam/app:$CI_COMMIT_SHA -t myteam/app:latest .
+      - docker push myteam/app:$CI_COMMIT_SHA
+      - docker push myteam/app:latest

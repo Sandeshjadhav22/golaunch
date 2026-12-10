@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 408" width="760" height="408" role="img" aria-label="golaunch terminal demo: golaunch init writes a pipeline for a Node project, then golaunch exec runs it in Docker with a Postgres service, masks a secret, skips a main-only step and reports Build passed">
+  <title>golaunch terminal session</title>
+  <style>
+    :root { --bg: #ffffff; --bar: #f8fafc; --line: #e2e8f0; --dots: #cbd5e1; --title: #64748b;
+            --text: #1e293b; --dim: #64748b; --bin: #4338ca; --prompt: #4f46e5; --flag: #7c3aed;
+            --ok: #059669; --run: #d97706; --skip: #94a3b8; --cmdl: #2563eb; --mask: #b45309; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0d1117; --bar: #161b22; --line: #30363d; --dots: #484f58; --title: #8b949e;
+              --text: #e6edf3; --dim: #8b949e; --bin: #a5b4fc; --prompt: #818cf8; --flag: #c4b5fd;
+              --ok: #3fb950; --run: #f0b429; --skip: #6e7681; --cmdl: #79c0ff; --mask: #f0b429; }
+    }
+    .t { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 13px; fill: var(--text); }
+    .title { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 12px; font-weight: 500; fill: var(--title); }
+    .bg { fill: var(--bg); } .bar { fill: var(--bar); } .sep { stroke: var(--line); } .dot { fill: var(--dots); }
+    .frame { fill: none; stroke: var(--line); }
+    .cover { fill: var(--bg); }
+    .prompt { fill: var(--prompt); font-weight: 600; }
+    .bin { fill: var(--bin); font-weight: 600; } .arg { fill: var(--text); } .flag { fill: var(--flag); }
+    .dim { fill: var(--dim); } .txt { fill: var(--text); } .ok { fill: var(--ok); font-weight: 600; }
+    .run { fill: var(--run); font-weight: 600; } .skip { fill: var(--skip); }
+    .cmdl { fill: var(--cmdl); } .mask { fill: var(--mask); } .pass { fill: var(--ok); font-weight: 700; }
+    .pipe { fill: var(--skip); }
+    @media (prefers-reduced-motion: reduce) { [class^="g"], .cover { animation: none !important; opacity: 1; transform: scaleX(0); } }
+
+    @keyframes show-0 { 0%, 3.013% { opacity: 0; } 3.089%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g0 { animation: show-0 13.28s linear infinite both; }
+    @keyframes type-0 { 0%, 3.013% { transform: scaleX(1); } 8.399%, 100% { transform: scaleX(0); } }
+    .c0 { transform-box: fill-box; transform-origin: 100% 50%; animation: type-0 13.28s steps(13, end) infinite both; }
+    @keyframes show-1 { 0%, 12.166% { opacity: 0; } 12.241%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g1 { animation: show-1 13.28s linear infinite both; }
+    @keyframes show-2 { 0%, 18.945% { opacity: 0; } 19.021%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g2 { animation: show-2 13.28s linear infinite both; }
+    @keyframes type-2 { 0%, 18.945% { transform: scaleX(1); } 32.203%, 100% { transform: scaleX(0); } }
+    .c2 { transform-box: fill-box; transform-origin: 100% 50%; animation: type-2 13.28s steps(32, end) infinite both; }
+    @keyframes show-3 { 0%, 35.970% { opacity: 0; } 36.045%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g3 { animation: show-3 13.28s linear infinite both; }
+    @keyframes show-4 { 0%, 38.230% { opacity: 0; } 38.305%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g4 { animation: show-4 13.28s linear infinite both; }
+    @keyframes show-5 { 0%, 41.996% { opacity: 0; } 42.072%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g5 { animation: show-5 13.28s linear infinite both; }
+    @keyframes show-6 { 0%, 44.256% { opacity: 0; } 44.331%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g6 { animation: show-6 13.28s linear infinite both; }
+    @keyframes show-7 { 0%, 51.789% { opacity: 0; } 51.864%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g7 { animation: show-7 13.28s linear infinite both; }
+    @keyframes show-8 { 0%, 54.049% { opacity: 0; } 54.124%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g8 { animation: show-8 13.28s linear infinite both; }
+    @keyframes show-9 { 0%, 56.309% { opacity: 0; } 56.384%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g9 { animation: show-9 13.28s linear infinite both; }
+    @keyframes show-10 { 0%, 62.335% { opacity: 0; } 62.411%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g10 { animation: show-10 13.28s linear infinite both; }
+    @keyframes show-11 { 0%, 65.348% { opacity: 0; } 65.424%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g11 { animation: show-11 13.28s linear infinite both; }
+    @keyframes show-12 { 0%, 67.608% { opacity: 0; } 67.684%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g12 { animation: show-12 13.28s linear infinite both; }
+    @keyframes show-13 { 0%, 71.375% { opacity: 0; } 71.450%, 97.740% { opacity: 1; } 99.925%, 100% { opacity: 0; } }
+    .g13 { animation: show-13 13.28s linear infinite both; }
+  </style>
+  <defs>
+    <clipPath id="window"><rect x="0.5" y="0.5" width="759" height="407" rx="12" ry="12" /></clipPath>
+  </defs>
+  <g clip-path="url(#window)">
+    <rect class="bg" x="0" y="0" width="760" height="408" />
+    <rect class="bar" x="0" y="0" width="760" height="38" />
+    <line class="sep" x1="0" y1="38" x2="760" y2="38" stroke-width="1" />
+    <circle class="dot" cx="20" cy="19" r="4.5" />
+    <circle class="dot" cx="35" cy="19" r="4.5" />
+    <circle class="dot" cx="50" cy="19" r="4.5" />
+    <text x="380" y="23" text-anchor="middle" class="title">golaunch — zsh</text>
+  <g class="g0">
+    <text x="22" y="66" class="t prompt">$</text>
+    <text x="38" y="66" class="t" xml:space="preserve"><tspan class="bin">golaunch</tspan><tspan class="arg"> init</tspan></text>
+    <rect class="cover c0" x="37" y="52" width="108" height="19" />
+  </g>
+  <g class="g1">
+    <text x="22" y="90" class="t" xml:space="preserve"><tspan class="ok">✔</tspan><tspan class="dim"> Wrote .golaunch.yml for a node project (found package.json)</tspan></text>
+  </g>
+  <g class="g2">
+    <text x="22" y="114" class="t prompt">$</text>
+    <text x="38" y="114" class="t" xml:space="preserve"><tspan class="bin">golaunch</tspan><tspan class="arg"> exec</tspan><tspan class="flag"> --secret</tspan><tspan class="arg"> NPM_TOKEN</tspan></text>
+    <rect class="cover c2" x="37" y="100" width="257" height="19" />
+  </g>
+  <g class="g3">
+    <text x="22" y="138" class="t" xml:space="preserve"><tspan class="run">▶</tspan><tspan class="txt"> services</tspan></text>
+  </g>
+  <g class="g4">
+    <text x="22" y="162" class="t" xml:space="preserve"><tspan class="pipe">│</tspan><tspan class="dim"> Starting postgres (postgres:18)</tspan></text>
+  </g>
+  <g class="g5">
+    <text x="22" y="186" class="t" xml:space="preserve"><tspan class="run">▶</tspan><tspan class="txt"> install</tspan><tspan class="dim"> (node:24)</tspan></text>
+  </g>
+  <g class="g6">
+    <text x="22" y="210" class="t" xml:space="preserve"><tspan class="pipe">│</tspan><tspan class="cmdl"> + npm ci</tspan></text>
+  </g>
+  <g class="g7">
+    <text x="22" y="234" class="t" xml:space="preserve"><tspan class="ok">✔</tspan><tspan class="txt"> install</tspan><tspan class="dim"> 8.1s</tspan></text>
+  </g>
+  <g class="g8">
+    <text x="22" y="258" class="t" xml:space="preserve"><tspan class="run">▶</tspan><tspan class="txt"> test</tspan><tspan class="dim"> (node:24)</tspan></text>
+  </g>
+  <g class="g9">
+    <text x="22" y="282" class="t" xml:space="preserve"><tspan class="pipe">│</tspan><tspan class="cmdl"> + npm test</tspan></text>
+  </g>
+  <g class="g10">
+    <text x="22" y="306" class="t" xml:space="preserve"><tspan class="pipe">│</tspan><tspan class="dim"> 42 passing · token=</tspan><tspan class="mask">********</tspan></text>
+  </g>
+  <g class="g11">
+    <text x="22" y="330" class="t" xml:space="preserve"><tspan class="ok">✔</tspan><tspan class="txt"> test</tspan><tspan class="dim"> 3.2s</tspan></text>
+  </g>
+  <g class="g12">
+    <text x="22" y="354" class="t" xml:space="preserve"><tspan class="skip">–</tspan><tspan class="dim"> publish skipped (only on main)</tspan></text>
+  </g>
+  <g class="g13">
+    <text x="22" y="378" class="t" xml:space="preserve"><tspan class="pass">Build passed</tspan><tspan class="dim"> in 12.4s</tspan></text>
+  </g>
+  </g>
+  <rect class="frame" x="0.5" y="0.5" width="759" height="407" rx="12" ry="12" stroke-width="1" />
+</svg>

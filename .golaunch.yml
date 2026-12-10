@@ -1,0 +1,18 @@
+# golaunch builds and tests itself.
+steps:
+  - name: vet
+    image: golang:1.26
+    run:
+      - go vet ./...
+      - test -z "$(gofmt -l .)"
+
+  - name: test
+    image: golang:1.26
+    run:
+      - go test ./...
+
+  - name: build
+    image: golang:1.26
+    run:
+      - CGO_ENABLED=0 go build -o /tmp/golaunch ./cmd/golaunch
+      - /tmp/golaunch version

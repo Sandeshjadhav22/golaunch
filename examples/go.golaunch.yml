@@ -1,0 +1,16 @@
+# Go module: vet, test with the race detector, build.
+steps:
+  - name: vet
+    image: golang:1.26
+    run:
+      - go vet ./...
+
+  - name: test
+    image: golang:1.26
+    run:
+      - go test -race ./...
+
+  - name: build
+    image: golang:1.26
+    run:
+      - CGO_ENABLED=0 go build -o bin/app .

@@ -1,0 +1,13 @@
+# Python project with pytest and Redis.
+steps:
+  - name: test
+    image: python:3.13
+    env:
+      REDIS_URL: redis://redis:6379/0
+    run:
+      - pip install -r requirements.txt
+      - pytest -q
+
+services:
+  - name: redis
+    image: redis:7-alpine

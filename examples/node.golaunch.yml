@@ -1,0 +1,23 @@
+# Node.js app with a Postgres database for tests.
+when:
+  event: [push, pull_request]
+
+steps:
+  - name: install
+    image: node:24
+    run:
+      - npm ci
+
+  - name: test
+    image: node:24
+    env:
+      DATABASE_URL: postgres://postgres:test@postgres:5432/postgres
+    run:
+      - until node -e "require('net').connect(5432,'postgres').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"; do sleep 1; done
+      - npm test
+
+services:
+  - name: postgres
+    image: postgres:18
+    env:
+      POSTGRES_PASSWORD: test

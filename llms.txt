@@ -1,0 +1,38 @@
+# golaunch
+
+> golaunch is an open source, self-hosted CI/CD tool for small and medium teams, written in Go. One binary runs the server (web UI, REST API, GitHub webhooks, job queue, SQLite) and the runners (which run each pipeline step in a Docker container). Pipelines live in `.golaunch.yml` at the repository root. `golaunch exec` runs the same pipeline locally. Every command supports `--json`; exit codes are 0 (success), 1 (failed build or error), 2 (wrong usage).
+
+Quick facts for agents:
+
+- Install: `go install github.com/Sandeshjadhav22/golaunch/cmd/golaunch@latest`, a release binary, or the image `ghcr.io/sandeshjadhav22/golaunch:latest`.
+- New pipeline: `golaunch init` → `golaunch lint --json` → `golaunch exec --json`.
+- Pipeline keys: top level `when, env, steps, services`; step `name, image, run, env, secrets, when, docker`; service `name, image, env, command`. Events: `push, pull_request, tag, manual`.
+- Server settings are `GOLAUNCH_*` environment variables; the CLI uses `GOLAUNCH_SERVER` and `GOLAUNCH_TOKEN`.
+- Never print or commit secret values. Pull requests from forks never receive secrets.
+
+## Docs
+
+- [Setup runbook for agents](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/agents/setup-runbook.md): step-by-step team setup with a check after every step and a troubleshooting table
+- [Migrating from GitHub Actions, Jenkins, GitLab CI, Drone/Woodpecker](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/agents/migrate.md): mapping tables and examples
+- [Pipeline reference](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/pipeline.md): every `.golaunch.yml` key, built-in variables, secrets, limits, statuses
+- [CLI reference](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/cli.md): commands, flags, `--json` formats, exit codes
+- [Server and runners](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/server.md): install options, all settings, GitHub OAuth app, reverse proxy, backups
+- [REST API](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/api.md): endpoints, objects, live log stream
+- [Security model](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/docs/security.md)
+
+## Machine-readable
+
+- [JSON Schema for .golaunch.yml](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/schema/golaunch.schema.json)
+- [Claude Code skill](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/skills/golaunch/SKILL.md): copy to `.claude/skills/golaunch/SKILL.md` in your project
+
+## Examples
+
+- [Node + Postgres](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/examples/node.golaunch.yml)
+- [Go](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/examples/go.golaunch.yml)
+- [Python + Redis](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/examples/python.golaunch.yml)
+- [Build and push a Docker image](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/examples/docker-publish.golaunch.yml)
+
+## Optional
+
+- [Contributing to golaunch itself](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/AGENTS.md)
+- [Roadmap](https://raw.githubusercontent.com/Sandeshjadhav22/golaunch/main/ROADMAP.md)

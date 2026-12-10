@@ -1,0 +1,4 @@
+bin/
+golaunch-data/
+.git/
+*.db
